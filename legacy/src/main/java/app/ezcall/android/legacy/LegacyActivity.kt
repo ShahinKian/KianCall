@@ -55,10 +55,10 @@ class LegacyActivity : Activity() {
         }
         root.addView(TextView(this).apply { text = "KianCall Sender Legacy"; textSize = 24f })
         root.addView(TextView(this).apply {
-            text = "Android 6–7 only. Nearby iPhone, no cloud. Pairing is temporary; stopping the relay revokes its key. Incoming alerts only. Calls stay on this phone."
+            text = "Android 6–7. Nearby iPhone, no cloud. Pairing enables SMS and dialing without per-command prompts. Call audio stays on Android. Stop revokes access. SMS and calls may incur carrier charges."
         })
-        sms = CheckBox(this).apply { text = "Share incoming SMS during the authenticated session" }
-        calls = CheckBox(this).apply { text = "Share incoming call state (no caller number)" }
+        sms = CheckBox(this).apply { text = "Allow receiving and sending SMS from paired iPhone"; isChecked = true }
+        calls = CheckBox(this).apply { text = "Allow call alerts and dialing from paired iPhone"; isChecked = true }
         root.addView(sms)
         root.addView(calls)
         start = Button(this).apply { text = "Start visible relay and show pairing QR"; setOnClickListener { requestStart() } }
@@ -84,8 +84,14 @@ class LegacyActivity : Activity() {
     private fun requestStart() {
         if (Build.VERSION.SDK_INT !in 23..25 || LegacyRelayService.snapshot.running) return
         val required = mutableListOf<String>()
-        if (sms.isChecked) required.add(Manifest.permission.RECEIVE_SMS)
-        if (calls.isChecked) required.add(Manifest.permission.READ_PHONE_STATE)
+        if (sms.isChecked) {
+            required.add(Manifest.permission.RECEIVE_SMS)
+            required.add(Manifest.permission.SEND_SMS)
+        }
+        if (calls.isChecked) {
+            required.add(Manifest.permission.READ_PHONE_STATE)
+            required.add(Manifest.permission.CALL_PHONE)
+        }
         val missing = required.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 100) else launch()
     }

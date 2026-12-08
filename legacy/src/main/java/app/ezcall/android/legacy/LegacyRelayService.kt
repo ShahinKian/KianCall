@@ -11,6 +11,9 @@ import android.content.pm.PackageManager
 import android.os.*
 import android.provider.Telephony
 import android.telephony.TelephonyManager
+import android.telephony.SmsManager
+import android.net.Uri
+import android.app.Activity
 import android.util.Base64
 import app.ezcall.android.Wire
 import org.json.JSONArray
@@ -21,7 +24,7 @@ import java.util.UUID
 
 /**
  * Single-receiver, temporary, foreground-only consent session. No Internet,
- * privileged APIs, SMS sending, contacts, call control or audio. A stopped
+ * privileged APIs, contacts, answer/end control or call audio. A stopped
  * process forgets the pairing; the iPhone must forget it before enrolling again.
  */
 class LegacyRelayService : Service() {
@@ -33,6 +36,10 @@ class LegacyRelayService : Service() {
         private const val ENROLL_MS = 120_000L
         private const val HANDSHAKE_MS = 16_000L
         private const val QUEUE_LIMIT = 128 * 1024
+        private var live: LegacyRelayService? = null
+        internal fun smsReceipt(token: String, part: Int, result: Int) {
+            live?.receiveSmsReceipt(token, part, result)
+        }
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -59,6 +66,19 @@ class LegacyRelayService : Service() {
     private val smsHistory = ArrayDeque<JSONObject>()
     private var callId: String? = null
     private var callDate = 0L
+    private var callAddress = ""
+    private var callState = ""
+    private val commands = LegacyCommandLedger()
+    private data class Outgoing(val id: String, val token: String, val receipts: IntArray, val callbacks: List<PendingIntent>)
+    private var outgoing: Outgoing? = null
+    private var dialId: String? = null
+    private var lastDialAt = -30_000L
+    private val dialExpiry = Runnable {
+        dialId?.let { id ->
+            dialId = null
+            if (authenticated) runCatching { callError(id, "Android could not confirm call. Check handset.") }.onFailure { dropPeer() }
+        }
+    }
     private lateinit var tx: BluetoothGattCharacteristic
     private val enrollmentExpiry = Runnable { if (!paired) shutdown("Pairing expired. Start a new relay.") }
     private val handshakeExpiry = Runnable { if (!authenticated) dropPeer() }
@@ -70,6 +90,7 @@ class LegacyRelayService : Service() {
         if (started || closing) return START_NOT_STICKY
         if (Build.VERSION.SDK_INT !in 23..25 || intent == null) { stopSelf(); return START_NOT_STICKY }
         started = true
+        live = this
         startForeground(1, notification())
         smsAllowed = intent.getBooleanExtra("sms", false) && permitted(Manifest.permission.RECEIVE_SMS)
         callsAllowed = intent.getBooleanExtra("calls", false) && permitted(Manifest.permission.READ_PHONE_STATE)
@@ -215,6 +236,7 @@ class LegacyRelayService : Service() {
             snapshot = Snapshot(true, "Authenticated iPhone connected")
             send(JSONObject().put("type", "ready"))
             sendCapabilities()
+            if (callId != null && callState.isNotEmpty()) callEvent(callState)
             send(JSONObject().put("type", "sender_status").put("network_allowed", false))
             return
         }
@@ -228,17 +250,19 @@ class LegacyRelayService : Service() {
                 }
                 send(JSONObject().put("type", "sync_end").put("id", id))
             }
-            // No remote command executes an OS operation in this candidate.
-            "sms_send" -> if (validId(id)) send(JSONObject().put("type", "sms_result").put("id", id).put("sent", false).put("message", "unsupported"))
-            "call_dial", "call_answer", "call_end" -> if (validId(id)) send(JSONObject().put("type", "call_error").put("id", id).put("message", "unsupported"))
+            "sms_send" -> if (validId(id)) sendSms(id, message)
+            "sms_status" -> if (validId(id)) sendSmsStatus(id)
+            "call_dial" -> if (validId(id)) dial(id, message)
+            "call_answer", "call_end" -> if (validId(id)) callError(id, "Use Android handset for this call.")
             "network_set" -> if (validId(id)) send(JSONObject().put("type", "network_result").put("id", id).put("ok", false))
         }
     }
     private fun validId(id: String) = id.length == 36 && runCatching { UUID.fromString(id).toString().equals(id, true) }.getOrDefault(false)
     private fun sendCapabilities() {
-        send(JSONObject().put("type", "capabilities").put("control", false).put("dial", false)
+        send(JSONObject().put("type", "capabilities").put("control", false).put("dial", callsAllowed && permitted(Manifest.permission.CALL_PHONE))
             .put("end_call", false).put("audio", "none").put("texts", smsAllowed && permitted(Manifest.permission.RECEIVE_SMS))
-            .put("contacts", false).put("send_sms", false).put("call_history", false).put("active_call_id", ""))
+            .put("contacts", false).put("send_sms", smsAllowed && permitted(Manifest.permission.SEND_SMS))
+            .put("sms_status", true).put("call_history", false).put("active_call_id", callId.orEmpty()))
     }
     private fun send(message: JSONObject) {
         check(authenticated)
@@ -273,7 +297,7 @@ class LegacyRelayService : Service() {
         session?.next?.fill(0)
         session = null; authenticated = false; subscribed = false; inflight = false; mtuPayload = 20
         reader = Wire.Reader(); pending.clear(); queuedBytes = 0
-        callId = null
+        // Keep observed handset call and command receipts across BLE reconnects.
     }
     private fun dropPeer() {
         val device = peer
@@ -284,7 +308,7 @@ class LegacyRelayService : Service() {
     }
     private val events = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (!authenticated || closing) return
+            if (closing) return
             runCatching {
                 when (intent.action) {
                     Telephony.Sms.Intents.SMS_RECEIVED_ACTION -> if (smsAllowed && permitted(Manifest.permission.RECEIVE_SMS)) {
@@ -298,24 +322,120 @@ class LegacyRelayService : Service() {
                             .put("body", body).put("date", parts.first().timestampMillis).put("direction", "in")
                         if (smsHistory.size >= 20) smsHistory.removeFirst()
                         smsHistory.addLast(row)
-                        send(JSONObject(row.toString()).put("type", "sms"))
+                        if (authenticated) send(JSONObject(row.toString()).put("type", "sms"))
                     }
                     TelephonyManager.ACTION_PHONE_STATE_CHANGED -> if (callsAllowed && permitted(Manifest.permission.READ_PHONE_STATE)) {
                         val state = intent.getStringExtra(TelephonyManager.EXTRA_STATE)
                         if (state == TelephonyManager.EXTRA_STATE_RINGING && callId == null) {
-                            callId = UUID.randomUUID().toString(); callDate = System.currentTimeMillis()
+                            callId = UUID.randomUUID().toString(); callDate = System.currentTimeMillis(); callAddress = ""
                             callEvent("ringing")
-                        } else if (state == TelephonyManager.EXTRA_STATE_OFFHOOK && callId != null) callEvent("active")
-                        else if (state == TelephonyManager.EXTRA_STATE_IDLE && callId != null) {
-                            callEvent("ended"); callId = null
+                        } else if (state == TelephonyManager.EXTRA_STATE_OFFHOOK) {
+                            if (callId == null) {
+                                callId = dialId ?: UUID.randomUUID().toString()
+                                callDate = System.currentTimeMillis()
+                                if (dialId == null) callAddress = ""
+                            }
+                            dialId = null; main.removeCallbacks(dialExpiry)
+                            callEvent("active")
+                        } else if (state == TelephonyManager.EXTRA_STATE_IDLE && callId != null) {
+                            callEvent("ended"); callId = null; callState = ""; callAddress = ""
                         }
                     }
                 }
             }.onFailure { dropPeer() }
         }
     }
-    private fun callEvent(state: String) = send(JSONObject().put("type", "call").put("id", checkNotNull(callId))
-        .put("address", "").put("date", callDate).put("state", state).put("call_control", false))
+    private fun callEvent(state: String) {
+        callState = state
+        if (authenticated) send(JSONObject().put("type", "call").put("id", checkNotNull(callId))
+            .put("address", callAddress).put("date", callDate).put("state", state).put("call_control", false))
+    }
+    private fun callError(id: String, message: String) =
+        send(JSONObject().put("type", "call_error").put("id", id).put("message", message))
+    private fun dial(id: String, request: JSONObject) {
+        if (!commands.reserve("call", id)) { callError(id, "Duplicate or session limit."); return }
+        val number = LegacyCommandLedger.number(request.opt("address") as? String)
+        val now = SystemClock.elapsedRealtime()
+        if (!callsAllowed || !permitted(Manifest.permission.CALL_PHONE) ||
+            !permitted(Manifest.permission.READ_PHONE_STATE) || number == null ||
+            request.has("sim") && !request.isNull("sim") ||
+            callId != null || dialId != null || now - lastDialAt < 5000) {
+            callError(id, "Dial unavailable. Check Android permissions, SIM and call state."); return
+        }
+        val telephony = getSystemService(TELEPHONY_SERVICE) as TelephonyManager
+        if (runCatching { telephony.callState }.getOrNull() != TelephonyManager.CALL_STATE_IDLE) {
+            callError(id, "Android is busy."); return
+        }
+        dialId = id; callAddress = number; lastDialAt = now
+        // ACTION_CALL is the public API on API 23–25. No hidden APIs or emergency/USSD codes.
+        if (runCatching { startActivity(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isFailure) {
+            dialId = null; callAddress = ""; callError(id, "Android could not start call."); return
+        }
+        main.postDelayed(dialExpiry, 20_000L)
+    }
+    private fun smsResult(id: String, sent: Boolean, message: String) {
+        commands.finish(id, sent, message)
+        if (authenticated) runCatching {
+            send(JSONObject().put("type", "sms_result").put("id", id).put("sent", sent).put("message", message))
+        }.onFailure { dropPeer() }
+    }
+    private fun sendSmsStatus(id: String) {
+        val result = commands.result(id)
+        if (result != null) {
+            send(JSONObject().put("type", "sms_result").put("id", id).put("sent", result.sent).put("message", result.message))
+        } else send(JSONObject().put("type", "sms_status").put("id", id)
+            .put("state", if (outgoing?.id == id) "pending" else "unknown"))
+    }
+    @Suppress("DEPRECATION")
+    private fun sendSms(id: String, request: JSONObject) {
+        if (commands.seen("sms", id)) { sendSmsStatus(id); return }
+        if (!commands.reserve("sms", id)) {
+            send(JSONObject().put("type", "sms_result").put("id", id).put("sent", false)
+                .put("message", "Session command limit. Restart relay.")); return
+        }
+        val number = LegacyCommandLedger.number(request.opt("address") as? String)
+        val body = request.opt("body") as? String
+        if (!smsAllowed || !permitted(Manifest.permission.SEND_SMS) || number == null ||
+            !LegacyCommandLedger.validBody(body) || outgoing != null ||
+            request.has("sim") && !request.isNull("sim")) {
+            smsResult(id, false, "SMS unavailable. Check permissions, default SIM, number or message."); return
+        }
+        val manager = SmsManager.getDefault()
+        val parts = runCatching { manager.divideMessage(body!!) }.getOrNull()
+        if (parts == null || parts.size !in 1..8) {
+            smsResult(id, false, "SMS too long."); return
+        }
+        val token = UUID.randomUUID().toString()
+        val callbacks = parts.indices.map { index ->
+            val intent = Intent(this, LegacySmsReceiptReceiver::class.java)
+                .setData(Uri.parse("kiancall-sms://receipt/$token/$index"))
+                .putExtra("token", token).putExtra("part", index)
+            PendingIntent.getBroadcast(this, index, intent, PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE)
+        }
+        val sending = Outgoing(id, token, IntArray(parts.size) { Int.MIN_VALUE }, callbacks)
+        outgoing = sending
+        if (runCatching { manager.sendMultipartTextMessage(number, null, parts, ArrayList(callbacks), null) }.isFailure) {
+            finishOutgoing(sending, false, "Android could not confirm SMS. Check handset before retrying."); return
+        }
+        main.postDelayed({
+            if (outgoing === sending) finishOutgoing(sending, false, "SMS outcome unknown. Check handset before retrying.")
+        }, 30_000L)
+    }
+    private fun receiveSmsReceipt(token: String, part: Int, result: Int) {
+        val sending = outgoing ?: return
+        if (sending.token != token || part !in sending.receipts.indices || sending.receipts[part] != Int.MIN_VALUE) return
+        sending.receipts[part] = result
+        if (sending.receipts.any { it == Int.MIN_VALUE }) return
+        val success = sending.receipts.all { it == Activity.RESULT_OK }
+        finishOutgoing(sending, success, if (success) "Sent from Android" else "SMS not fully confirmed. Check handset before retrying.")
+    }
+    private fun finishOutgoing(sending: Outgoing, success: Boolean, message: String) {
+        if (outgoing !== sending) return
+        outgoing = null
+        sending.callbacks.forEach { it.cancel() }
+        smsResult(sending.id, success, message)
+    }
     private fun shutdown(status: String) {
         if (closing) return
         closing = true
@@ -331,6 +451,9 @@ class LegacyRelayService : Service() {
         runCatching { gatt?.close() }
         gatt = null; advertiser = null
         secret?.fill(0); secret = null; pendingQr = null; smsHistory.clear()
+        outgoing?.callbacks?.forEach { it.cancel() }; outgoing = null
+        commands.clear(); dialId = null; callId = null; callAddress = ""; callState = ""
+        if (live === this) live = null
     }
     override fun onDestroy() {
         closing = true
