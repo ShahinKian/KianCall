@@ -1,0 +1,2 @@
+# Receiver keypad readiness
+KianCall retains the pinned EZcall Keypad, Contacts, Recents, Messages and CallKit paths. The keypad now shows an Android relay readiness card in portrait and landscape, with Persian translations. It distinguishes disconnected, dialing unavailable, and dialing available; the audio hint reflects advertised two-way capability, not a measured live audio route. No default calling app entitlement is required for in-app dialing. Physical iPhone and Android tests remain required, especially audio setup and Legacy handset-only calls.
