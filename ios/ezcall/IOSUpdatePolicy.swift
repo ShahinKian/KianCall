@@ -1,0 +1,47 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+struct IOSUpdatePolicy: Decodable {
+    static let testFlightURL = URL(string: "https://testflight.apple.com/join/gRnJCZ5E")!
+    private static let policyURL = URL(string: "https://ehsatn.github.io/EZcall/ios-update.json")!
+    static let installedBuild = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String).flatMap { Int($0) }
+    static let minimumBuildKey = "ezcall.minimumSupportedBuild"
+    private static let updatedAtKey = "ezcall.minimumSupportedBuildCheckedAt"
+
+    let minimumSupportedBuild: Int
+
+    static func requiresUpdate(installedBuild: Int?, minimumSupportedBuild: Int) -> Bool {
+        guard let installedBuild, installedBuild > 0 else { return false }
+        return installedBuild < minimumSupportedBuild
+    }
+
+    static func decodeMinimumSupportedBuild(from data: Data) -> Int? {
+        guard let policy = try? JSONDecoder().decode(Self.self, from: data),
+              policy.minimumSupportedBuild >= 0 else { return nil }
+        return policy.minimumSupportedBuild
+    }
+
+    @MainActor static var requiresCachedUpdate: Bool {
+        requiresUpdate(installedBuild: installedBuild,
+                       minimumSupportedBuild: UserDefaults.standard.integer(forKey: minimumBuildKey))
+    }
+
+    @MainActor static func requiresUpdateForExternalAction() async -> Bool {
+        let lastCheck = UserDefaults.standard.double(forKey: updatedAtKey)
+        if Date().timeIntervalSince1970 - lastCheck >= 900 {
+            await refreshMinimumSupportedBuild()
+        }
+        return requiresCachedUpdate
+    }
+
+    @MainActor static func refreshMinimumSupportedBuild() async {
+        guard let minimum = await fetchMinimumSupportedBuild(), !Task.isCancelled else { return }
+        UserDefaults.standard.set(minimum, forKey: minimumBuildKey)
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: updatedAtKey)
+    }
+
+    private static func fetchMinimumSupportedBuild() async -> Int? { nil }
+
+}

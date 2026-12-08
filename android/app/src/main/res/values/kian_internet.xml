@@ -1,0 +1,4 @@
+<resources>
+    <string name="kian_hotspot_title">Internet sharing</string>
+    <string name="kian_hotspot_detail">Open system hotspot settings and connect your receiver over Wi-Fi.</string>
+</resources>

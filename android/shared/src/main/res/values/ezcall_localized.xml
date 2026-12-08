@@ -1,0 +1,37 @@
+<resources>
+    <string name="ez_language">Language</string>
+    <string name="ez_settings">Settings</string>
+    <string name="ez_pair_phones">Pair your phones</string>
+    <string name="ez_cancel_pairing">Cancel pairing</string>
+    <string name="ez_test_passed">Connection test passed.</string>
+    <string name="ez_cancel">Cancel</string>
+    <string name="ez_forget">Forget</string>
+    <string name="ez_close">Close</string>
+    <string name="ez_continue">Continue</string>
+    <string name="ez_contacts">Contacts</string>
+    <string name="ez_brand">ezcall</string>
+    <string name="ez_test_echo_heard">I heard my voice back</string>
+    <string name="ez_test_echo_confirmed">Voice echo confirmed</string>
+    <string name="ez_test_speak_after_tones">Speak after the test tones. ezcall checks the audio automatically.</string>
+    <string name="ez_test_own_wave">Your microphone</string>
+    <string name="ez_test_incoming_wave">Incoming audio</string>
+    <string name="ez_test_sent_tone_wave">Outgoing test tone</string>
+    <string name="ez_test_remote_mic_wave">Receiver microphone</string>
+    <string name="ez_test_wait_tone">Waiting for test tone playback</string>
+    <string name="ez_test_tone_played">Test tone playback detected</string>
+    <string name="ez_test_wait_mic">Waiting for microphone signal</string>
+    <string name="ez_test_mic_detected">Microphone signal detected</string>
+    <string name="ez_test_wait_echo">Waiting for returned voice playback</string>
+    <string name="ez_test_echo_played">Returned voice playback detected</string>
+    <string name="ez_test_auto_passed">Two-way audio test passed</string>
+    <string name="ez_test_auto_incomplete">Audio test incomplete</string>
+    <string name="ez_sim_default">Default SIM</string>
+    <string name="ez_sim_choose">Choose SIM</string>
+    <string name="ez_sim_unavailable">SIM unavailable</string>
+    <string name="ez_sim_slot">SIM %1$d</string>
+    <string name="ez_sim_current">SIM · %1$s</string>
+    <string name="ez_sim_system">Android default</string>
+    <string name="ez_sms_checking">Checking SMS status on the sending phone…</string>
+    <string name="ez_sms_older">Older messages</string>
+    <string name="ez_sms_newer">Newer messages</string>
+</resources>

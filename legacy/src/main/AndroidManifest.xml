@@ -9,7 +9,7 @@
     <uses-permission android:name="android.permission.CALL_PHONE" android:maxSdkVersion="25"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
-    <application android:allowBackup="false" android:usesCleartextTraffic="false" android:label="@string/legacy_app_name" android:supportsRtl="true" android:theme="@style/KianLegacyTheme">
+    <application android:icon="@drawable/kiancall_icon" android:allowBackup="false" android:usesCleartextTraffic="false" android:label="@string/legacy_app_name" android:supportsRtl="true" android:theme="@style/KianLegacyTheme">
         <activity android:name=".LegacyActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
