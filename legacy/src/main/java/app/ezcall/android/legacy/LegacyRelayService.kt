@@ -80,10 +80,16 @@ class LegacyRelayService : Service() {
     private var lastStatus: String? = null
     private var nativeCall: android.telecom.Call? = null
     private var nativeControl = false
+    private var lastCapabilities: String? = null
+    private var endedWhileOffline: JSONObject? = null
+    private var lastPublishedCall: JSONObject? = null
     private val statusTick = object : Runnable {
         override fun run() {
             if (closing) return
-            if (authenticated) runCatching { refreshNative(); publishStatus() }.onFailure { dropPeer() }
+            runCatching {
+                refreshNative()
+                if (authenticated) { sendCapabilities(); publishStatus() }
+            }.onFailure { dropPeer() }
             main.postDelayed(this, 15_000L)
         }
     }
@@ -172,6 +178,7 @@ class LegacyRelayService : Service() {
             main.post {
                 if (closing) return@post
                 if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
+                    if (peer == device) return@post
                     if (peer != null || (!paired && SystemClock.elapsedRealtime() >= enrollmentUntil)) {
                         gatt?.cancelConnection(device); return@post
                     }
@@ -252,6 +259,7 @@ class LegacyRelayService : Service() {
             send(JSONObject().put("type", "ready"))
             refreshNative()
             sendCapabilities()
+            endedWhileOffline?.let { send(it); endedWhileOffline = null }
             if (callId != null && callState.isNotEmpty()) callEvent(callState)
             publishStatus(force = true)
             return
@@ -291,15 +299,13 @@ class LegacyRelayService : Service() {
         val enabled = canControl()
         if (nativeControl != enabled) {
             nativeControl = enabled
+            if (!enabled && nativeCall != null) clearCall()
             if (authenticated) sendCapabilities()
         }
         if (!enabled) { nativeCall = null; return }
         val calls = LegacyInCallService.entries.keys.filter { LegacyInCallService.shareable(this, it) && LegacyInCallService.state(it) != null }
         val next = nativeCall?.takeIf { it in calls } ?: calls.singleOrNull()
-        if (next !== nativeCall && callId != null) {
-            if (authenticated) callEvent("ended")
-            callId = null; callState = ""; callAddress = ""
-        }
+        if (next !== nativeCall && callId != null) clearCall()
         nativeCall = next
         if (next == null) return
         val state = LegacyInCallService.state(next) ?: return
@@ -315,7 +321,7 @@ class LegacyRelayService : Service() {
     }
     private fun controlNative(id: String, answer: Boolean) {
         val call = nativeCall
-        if (!canControl() || id != callId || call == null || !LegacyInCallService.shareable(this, call) ||
+        if (!canControl() || id != callId || call == null || call !in LegacyInCallService.entries || !LegacyInCallService.shareable(this, call) ||
             (answer && call.state != android.telecom.Call.STATE_RINGING) || LegacyInCallService.state(call) == null) {
             callError(id, "Call control unavailable. Use Android handset."); return
         }
@@ -323,10 +329,12 @@ class LegacyRelayService : Service() {
             callError(id, "Android could not control call.")
     }
     private fun sendCapabilities() {
-        send(JSONObject().put("type", "capabilities").put("control", canControl()).put("dial", callsAllowed && permitted(Manifest.permission.CALL_PHONE))
+        val packet = JSONObject().put("type", "capabilities").put("control", canControl()).put("dial", callsAllowed && permitted(Manifest.permission.CALL_PHONE) && permitted(Manifest.permission.READ_PHONE_STATE))
             .put("end_call", canControl()).put("audio", "none").put("texts", smsAllowed && permitted(Manifest.permission.RECEIVE_SMS))
             .put("contacts", false).put("send_sms", smsAllowed && permitted(Manifest.permission.SEND_SMS))
-            .put("sms_status", true).put("call_history", false).put("active_call_id", callId.orEmpty()))
+            .put("sms_status", true).put("call_history", false).put("active_call_id", callId.orEmpty())
+        val signature = packet.toString()
+        if (signature != lastCapabilities) { send(packet); lastCapabilities = signature }
     }
     private fun send(message: JSONObject) {
         check(authenticated)
@@ -361,7 +369,7 @@ class LegacyRelayService : Service() {
         session?.next?.fill(0)
         session = null; authenticated = false; subscribed = false; inflight = false; mtuPayload = 20
         reader = Wire.Reader(); pending.clear(); queuedBytes = 0
-        lastStatus = null
+        lastStatus = null; lastCapabilities = null
         // Keep observed handset call and command receipts across BLE reconnects.
     }
     private fun dropPeer() {
@@ -373,7 +381,7 @@ class LegacyRelayService : Service() {
     }
     private val events = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (closing) return
+            if (closing || !started) return
             runCatching {
                 when (intent.action) {
                     Telephony.Sms.Intents.SMS_RECEIVED_ACTION -> if (smsAllowed && permitted(Manifest.permission.RECEIVE_SMS)) {
@@ -407,22 +415,33 @@ class LegacyRelayService : Service() {
                             dialId = null; main.removeCallbacks(dialExpiry)
                             callEvent("active")
                         } else if (state == TelephonyManager.EXTRA_STATE_IDLE && callId != null) {
-                            callState = "ended"
-                            val ended = callId
-                            val address = callAddress
-                            callId = null; callState = ""; callAddress = ""
-                            if (authenticated) send(JSONObject().put("type", "call").put("id", ended)
-                                .put("address", address).put("date", callDate).put("state", "ended").put("call_control", false))
+                            clearCall()
                         }
                     }
                 }
             }.onFailure { dropPeer() }
         }
     }
+    private fun clearCall() {
+        val ended = callId
+        val address = callAddress
+        callId = null; callState = ""; callAddress = ""; nativeCall = null
+        // Only replay an ending for a call that was previously published to this receiver.
+        val published = lastPublishedCall
+        lastPublishedCall = null
+        if (ended == null || published?.optString("id") != ended) return
+        val packet = JSONObject().put("type", "call").put("id", ended)
+            .put("address", address).put("date", callDate).put("state", "ended").put("call_control", false)
+        endedWhileOffline = packet
+        if (authenticated) { send(packet); endedWhileOffline = null }
+    }
     private fun callEvent(state: String) {
         callState = state
-        if (authenticated) send(JSONObject().put("type", "call").put("id", checkNotNull(callId))
-            .put("address", callAddress).put("date", callDate).put("state", state).put("call_control", canControl() && nativeCall != null))
+        if (!authenticated) return
+        val packet = JSONObject().put("type", "call").put("id", checkNotNull(callId))
+            .put("address", callAddress).put("date", callDate).put("state", state).put("call_control", canControl() && nativeCall != null)
+        send(packet)
+        lastPublishedCall = packet
     }
     private fun callError(id: String, message: String) =
         send(JSONObject().put("type", "call_error").put("id", id).put("message", message))
@@ -531,6 +550,7 @@ class LegacyRelayService : Service() {
         secret?.fill(0); secret = null; pendingQr = null; smsHistory.clear()
         outgoing?.callbacks?.forEach { it.cancel() }; outgoing = null
         commands.clear(); dialId = null; callId = null; callAddress = ""; callState = ""
+        nativeCall = null; lastPublishedCall = null; endedWhileOffline = null
         if (live === this) live = null
     }
     override fun onDestroy() {
