@@ -1,0 +1,68 @@
+name: KianCall iOS Receiver
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  receiver:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Materialize reviewed candidate
+        run: python3 tools/prepare.py
+      - name: Verify Swift relay protocol
+        working-directory: build/kian
+        run: |
+          xcrun --sdk macosx swiftc ios/ezcall/RelayWire.swift ios/ezcall/LocalData.swift ios/ezcall/SmsWorkflow.swift ios/ezcall/RelayPasscode.swift ios/Checks/WireCheck.swift -o "$RUNNER_TEMP/kian-wire"
+          "$RUNNER_TEMP/kian-wire" tests/protocol-v1.json tests/protocol-scenario.json
+      - name: Verify playback buffering
+        working-directory: build/kian
+        run: |
+          xcrun --sdk macosx swiftc ios/ezcall/RelayWire.swift ios/ezcall/CallAudio.swift ios/Checks/AudioJitterCheck.swift -o "$RUNNER_TEMP/kian-audio"
+          "$RUNNER_TEMP/kian-audio"
+      - name: Verify contacts and CallKit routing
+        working-directory: build/kian
+        run: |
+          xcrun --sdk macosx swiftc ios/ezcall/ContactRules.swift tests/contact-rules.swift -o "$RUNNER_TEMP/kian-contacts"
+          "$RUNNER_TEMP/kian-contacts"
+          xcrun swift ios/Checks/CallRoutingCheck.swift
+      - name: Compile physical iPhone candidate
+        working-directory: build/kian
+        run: |
+          xcodebuild -version
+          xcodebuild -project ios/ezcall.xcodeproj -scheme ezcall -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/kianBuild" \
+            CODE_SIGNING_ALLOWED=NO build
+      - name: Package unsigned IPA
+        run: |
+          app="$RUNNER_TEMP/kianBuild/Build/Products/Release-iphoneos/ezcall.app"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.kiancall.receiver
+          test "$(plutil -extract MinimumOSVersion raw "$app/Info.plist")" = 16.0
+          test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = KianCall
+          xcrun lipo "$app/ezcall" -verify_arch arm64
+          for suffix in widgets autofill; do
+            case "$suffix" in
+              widgets) extension=ezcallWidgets ;;
+              autofill) extension=ezcallAutoFill ;;
+            esac
+            test "$(plutil -extract CFBundleIdentifier raw "$app/PlugIns/$extension.appex/Info.plist")" = "com.kiancall.receiver.$suffix"
+          done
+          staging="$(mktemp -d)"
+          mkdir "$staging/Payload" "$RUNNER_TEMP/kiancall-ipa"
+          ditto "$app" "$staging/Payload/ezcall.app"
+          cd "$RUNNER_TEMP/kiancall-ipa"
+          ditto -c -k --norsrc --keepParent "$staging/Payload" KianCall-Receiver-unsigned.ipa
+          unzip -tqq KianCall-Receiver-unsigned.ipa
+          shasum -a 256 KianCall-Receiver-unsigned.ipa > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: KianCall-iOS-Receiver-unsigned
+          path: ${{ runner.temp }}/kiancall-ipa/
+          if-no-files-found: error

@@ -78,11 +78,23 @@ internal object VoipPush {
         dest.write_text(f'<resources>\n    <string name="kian_hotspot_title">{title}</string>\n    <string name="kian_hotspot_detail">{detail}</string>\n</resources>\n', encoding="utf-8")
     # Independent debug Android install identities; retain upstream code namespaces.
     replace("android/app/build.gradle.kts", 'applicationId = "app.ezcall.android"', 'applicationId = "com.kiancall.sender"')
-    replace("android/receiver/build.gradle.kts", 'applicationId = "app.ezcall.receiver"', 'applicationId = "com.kiancall.receiver"')
-    for role, name in [("app", "Sender"), ("receiver", "Receiver")]:
-        manifest = f"android/{role}/src/main/AndroidManifest.xml"
-        replace(manifest, "    <application\n", "    <application\n        android:usesCleartextTraffic=\"false\"\n")
-        replace(manifest, '@string/s_sender_name' if role == "app" else '@string/r_receiver_name', f"KianCall {name}")
+    # KianCall has only an Android Sender and an iOS Receiver.
+    replace("android/settings.gradle.kts", 'include(":app", ":receiver")', 'include(":app")')
+    shutil.rmtree(TARGET / "android/receiver")
+    manifest = "android/app/src/main/AndroidManifest.xml"
+    replace(manifest, "    <application\n", "    <application\n        android:usesCleartextTraffic=\"false\"\n")
+    replace(manifest, "@string/s_sender_name", "KianCall Sender")
+    # Change all inherited Xcode bundle identifier defaults together; extension
+    # identifiers and App Group are derived from this setting.
+    project = TARGET / "ios/ezcall.xcodeproj/project.pbxproj"
+    project_text = project.read_text(encoding="utf-8")
+    old_id = "EZCALL_BUNDLE_IDENTIFIER = app.xcall.relay;"
+    if project_text.count(old_id) != 2:
+        raise RuntimeError("Unexpected iOS bundle identifier defaults")
+    project.write_text(project_text.replace(old_id, "EZCALL_BUNDLE_IDENTIFIER = com.kiancall.receiver;"), encoding="utf-8")
+    for plist in ["ios/ezcall/Info.plist", "ios/ezcallWidgets/Info.plist", "ios/ezcallAutoFill/Info.plist"]:
+        replace(plist, "<key>CFBundleDisplayName</key>\n    <string>EasyCall</string>",
+                "<key>CFBundleDisplayName</key>\n    <string>KianCall</string>")
     test_dir = TARGET / "android/app/src/test/java/app/ezcall/android"
     test_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ROOT / "overlays/KianSecurityTest.kt", test_dir / "KianSecurityTest.kt")

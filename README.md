@@ -1,12 +1,14 @@
 # KianCall
-Privacy-first, owner-authorized SIM relay based on MIT-licensed [EZcall](https://github.com/ehsatn/EZcall). Android Sender, Android and iOS Receiver. The pinned upstream source is a Git submodule; KianCall's auditable overlay materializes an independent candidate under build/kian. No validated release yet.
+Owner-authorized local SIM relay derived from MIT-licensed [EZcall](https://github.com/ehsatn/EZcall). Only two product roles: **Android Sender** and **iOS Receiver**. Android Receiver is removed from the generated build. Upstream is pinned in a submodule; the overlay generates a candidate, not an approved release.
 
+## Build
 ```sh
 git clone --recurse-submodules https://github.com/ShahinKian/KianCall.git
 cd KianCall
 python3 tools/prepare.py
 cd build/kian/android
-./gradlew :app:assembleDebug :receiver:assembleDebug :app:testDebugUnitTest :receiver:testDebugUnitTest
+./gradlew :app:assembleDebug :app:testDebugUnitTest
 ```
+JDK 21 and Android SDK 36. Windows: `py -3 tools/prepare.py` and `gradlew.bat`. On macOS open `build/kian/ios/ezcall.xcodeproj`. iOS uses independent bundle ID `com.kiancall.receiver` and derived widget/autofill IDs. The iOS CI artifact is unsigned and needs Apple signing/provisioning before installation. Internal upstream names, URLs and branding still need audit.
 
-JDK 21, Android SDK 36. Windows: use `py -3 tools/prepare.py` and `gradlew.bat`. The source and notices remain in upstream; changes are generated, not applied to the submodule. The candidate disables reviewed upstream reporting, call wake-up and release polling, adds manual hotspot settings, uses distinct Android application IDs and includes security tests. This is not a full independent rebrand, penetration test or physical-device validation. iOS push wakeup is disabled until an independent service exists. Android 6/7 support is a planned legacy target; minimum SDK is unchanged pending dependency and hardware tests. See [security and legacy plan](docs/SECURITY-AND-LEGACY.md). Do not use for sensitive content or distribute until validation.
+Separate GitHub Actions produce a debug Sender APK and an unsigned Receiver IPA after tests. Android 6/7 Sender remains a compatibility target; current minimum SDK is 26. iOS minimum 16. Independent push wake-up is not configured; inspected upstream reporting, update polling and push routes are disabled. The owner must explicitly consent to categories and hotspot use. See [security and legacy plan](docs/SECURITY-AND-LEGACY.md). Do not use for sensitive content until physical-device and security testing pass.
