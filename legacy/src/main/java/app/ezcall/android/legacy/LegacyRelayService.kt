@@ -12,6 +12,7 @@ import android.os.*
 import android.provider.Telephony
 import android.telephony.TelephonyManager
 import android.telephony.SmsManager
+import android.telephony.PhoneNumberUtils
 import android.net.Uri
 import android.app.Activity
 import android.util.Base64
@@ -73,6 +74,14 @@ class LegacyRelayService : Service() {
     private var outgoing: Outgoing? = null
     private var dialId: String? = null
     private var lastDialAt = -30_000L
+    private var lastStatus: String? = null
+    private val statusTick = object : Runnable {
+        override fun run() {
+            if (closing) return
+            if (authenticated) runCatching { publishStatus() }.onFailure { dropPeer() }
+            main.postDelayed(this, 15_000L)
+        }
+    }
     private val dialExpiry = Runnable {
         dialId?.let { id ->
             dialId = null
@@ -117,6 +126,7 @@ class LegacyRelayService : Service() {
             }
             if (smsAllowed || callsAllowed) { registerReceiver(events, filter); registered = true }
             main.postDelayed(enrollmentExpiry, ENROLL_MS)
+            main.post(statusTick)
         } catch (_: Exception) { shutdown("BLE peripheral mode is unavailable. Check Bluetooth and device support.") }
         return START_NOT_STICKY
     }
@@ -237,7 +247,7 @@ class LegacyRelayService : Service() {
             send(JSONObject().put("type", "ready"))
             sendCapabilities()
             if (callId != null && callState.isNotEmpty()) callEvent(callState)
-            send(JSONObject().put("type", "sender_status").put("network_allowed", false))
+            publishStatus(force = true)
             return
         }
         val id = message.optString("id")
@@ -256,6 +266,15 @@ class LegacyRelayService : Service() {
             "call_answer", "call_end" -> if (validId(id)) callError(id, "Use Android handset for this call.")
             "network_set" -> if (validId(id)) send(JSONObject().put("type", "network_result").put("id", id).put("ok", false))
         }
+    }
+    private fun publishStatus(force: Boolean = false) {
+        val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+        val packet = JSONObject().put("type", "sender_status").put("network_allowed", false)
+        if (level >= 0 && scale > 0) packet.put("battery", (level * 100 / scale).coerceIn(0, 100))
+        val signature = packet.toString()
+        if (force || signature != lastStatus) { send(packet); lastStatus = signature }
     }
     private fun validId(id: String) = id.length == 36 && runCatching { UUID.fromString(id).toString().equals(id, true) }.getOrDefault(false)
     private fun sendCapabilities() {
@@ -297,6 +316,7 @@ class LegacyRelayService : Service() {
         session?.next?.fill(0)
         session = null; authenticated = false; subscribed = false; inflight = false; mtuPayload = 20
         reader = Wire.Reader(); pending.clear(); queuedBytes = 0
+        lastStatus = null
         // Keep observed handset call and command receipts across BLE reconnects.
     }
     private fun dropPeer() {
@@ -327,6 +347,9 @@ class LegacyRelayService : Service() {
                     TelephonyManager.ACTION_PHONE_STATE_CHANGED -> if (callsAllowed && permitted(Manifest.permission.READ_PHONE_STATE)) {
                         val state = intent.getStringExtra(TelephonyManager.EXTRA_STATE)
                         if (state == TelephonyManager.EXTRA_STATE_RINGING && callId == null) {
+                            val pending = dialId
+                            dialId = null; main.removeCallbacks(dialExpiry)
+                            if (pending != null && authenticated) callError(pending, "Incoming call interrupted dialing.")
                             callId = UUID.randomUUID().toString(); callDate = System.currentTimeMillis(); callAddress = ""
                             callEvent("ringing")
                         } else if (state == TelephonyManager.EXTRA_STATE_OFFHOOK) {
@@ -338,7 +361,12 @@ class LegacyRelayService : Service() {
                             dialId = null; main.removeCallbacks(dialExpiry)
                             callEvent("active")
                         } else if (state == TelephonyManager.EXTRA_STATE_IDLE && callId != null) {
-                            callEvent("ended"); callId = null; callState = ""; callAddress = ""
+                            callState = "ended"
+                            val ended = callId
+                            val address = callAddress
+                            callId = null; callState = ""; callAddress = ""
+                            if (authenticated) send(JSONObject().put("type", "call").put("id", ended)
+                                .put("address", address).put("date", callDate).put("state", "ended").put("call_control", false))
                         }
                     }
                 }
@@ -361,6 +389,10 @@ class LegacyRelayService : Service() {
             request.has("sim") && !request.isNull("sim") ||
             callId != null || dialId != null || now - lastDialAt < 5000) {
             callError(id, "Dial unavailable. Check Android permissions, SIM and call state."); return
+        }
+        // Match EZcall emergency exclusion; fail closed if the platform check fails.
+        if (runCatching { PhoneNumberUtils.isLocalEmergencyNumber(this, number) }.getOrDefault(true)) {
+            callError(id, "Emergency calls must be made on the handset."); return
         }
         val telephony = getSystemService(TELEPHONY_SERVICE) as TelephonyManager
         if (runCatching { telephony.callState }.getOrNull() != TelephonyManager.CALL_STATE_IDLE) {

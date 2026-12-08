@@ -74,6 +74,9 @@ class LegacyActivity : Activity() {
                     .onFailure { runCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) } }
             }
         })
+        root.addView(TextView(this).apply {
+            text = "Internet: enable mobile data and the system hotspot on Android, then join its Wi-Fi on iPhone. Bluetooth stays connected for relay commands. Automatic hotspot switching is not supported on this version."
+        })
         status = TextView(this)
         root.addView(status)
         qr = ImageView(this).apply { adjustViewBounds = true; contentDescription = "Temporary private pairing QR" }
