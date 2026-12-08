@@ -1,26 +1,16 @@
 name: KianCall Android Sender
 on:
   push:
-    branches: [main]
+    branches: [main, migration/standalone-source]
     paths:
-      - 'tools/prepare.py'
-      - 'tools/apply_brand.py'
-      - 'branding/**'
       - 'android/**'
-      - 'ios/**'
-      - '.gitmodules'
-      - 'upstream'
+      - 'tests/**'
       - '.github/workflows/android.yml'
   pull_request:
-    branches: [main]
+    branches: [main, migration/standalone-source]
     paths:
-      - 'tools/prepare.py'
-      - 'tools/apply_brand.py'
-      - 'branding/**'
       - 'android/**'
-      - 'ios/**'
-      - '.gitmodules'
-      - 'upstream'
+      - 'tests/**'
       - '.github/workflows/android.yml'
   workflow_dispatch:
 permissions:
@@ -37,7 +27,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          submodules: recursive
           persist-credentials: false
       - name: Select JDK 21
         run: |
@@ -52,15 +41,13 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
           log-accepted-android-sdk-licenses: false
-      - name: Materialize reviewed candidate
-        run: python3 tools/prepare.py
       - name: Assemble and test Sender
-        working-directory: build/kian/android
+        working-directory: android
         run: bash ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
       - name: Package Sender
         run: |
           mkdir -p "$RUNNER_TEMP/kiancall-sender"
-          cp build/kian/android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/kiancall-sender/KianCall-Sender-debug.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/kiancall-sender/KianCall-Sender-debug.apk"
           cd "$RUNNER_TEMP/kiancall-sender"
           sha256sum KianCall-Sender-debug.apk > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

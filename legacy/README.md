@@ -1,2 +1,2 @@
-# Android Sender Legacy
-Native API 23–25 module, maintained here. Run root `tools/prepare.py` and build `:legacy:assembleDebug :legacy:testDebugUnitTest` in `build/kian/android`. See `docs/LEGACY.md` for feature limits.
+# KianCall Legacy
+Open ../android in Android Studio; this sibling module is included in Gradle. Run `./gradlew :legacy:assembleDebug :legacy:testDebugUnitTest` from android/. Experimental Android 6/7 support; SIM call audio stays on Android. See ../docs/LEGACY.md.

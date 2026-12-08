@@ -1,28 +1,18 @@
 name: KianCall Android Sender Legacy
 on:
   push:
-    branches: [main]
+    branches: [main, migration/standalone-source]
     paths:
-      - 'tools/prepare.py'
-      - 'tools/apply_brand.py'
-      - 'branding/**'
       - 'android/**'
-      - 'ios/**'
-      - '.gitmodules'
-      - 'upstream'
       - 'legacy/**'
+      - 'tests/**'
       - '.github/workflows/legacy.yml'
   pull_request:
-    branches: [main]
+    branches: [main, migration/standalone-source]
     paths:
-      - 'tools/prepare.py'
-      - 'tools/apply_brand.py'
-      - 'branding/**'
       - 'android/**'
-      - 'ios/**'
-      - '.gitmodules'
-      - 'upstream'
       - 'legacy/**'
+      - 'tests/**'
       - '.github/workflows/legacy.yml'
   workflow_dispatch:
 permissions:
@@ -37,7 +27,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          submodules: recursive
           persist-credentials: false
       - name: Select JDK 21
         run: |
@@ -52,13 +41,12 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
           log-accepted-android-sdk-licenses: false
-      - run: python3 tools/prepare.py
       - name: Build and verify Legacy
-        working-directory: build/kian/android
+        working-directory: android
         run: bash ./gradlew --no-daemon :legacy:assembleDebug :legacy:testDebugUnitTest
       - name: Verify APK manifest and package
         run: |
-          apk=build/kian/android/legacy/build/outputs/apk/debug/legacy-debug.apk
+          apk=legacy/build/outputs/apk/debug/legacy-debug.apk
           aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
           "$aapt" dump badging "$apk" > "$RUNNER_TEMP/legacy-badging.txt"
           grep -F "sdkVersion:'23'" "$RUNNER_TEMP/legacy-badging.txt"

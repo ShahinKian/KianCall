@@ -22,7 +22,7 @@ dependencyResolutionManagement {
         }
     }
 }
-rootProject.name = "ezcall"
+rootProject.name = "KianCall"
 include(":app", ":legacy")
 
 project(":legacy").projectDir = file("../legacy")

@@ -20,14 +20,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          submodules: recursive
           persist-credentials: false
       - name: Require approved store icon
         run: python3 tools/verify_testflight.py --icon branding/app-icon.png
-      - name: Prepare source
-        run: python3 tools/prepare.py
+      - name: Verify installed icon
+        run: cmp branding/app-icon.png ios/ezcall/Assets.xcassets/KianCallAppIcon.appiconset/AppIcon.png
       - name: Check protocol
-        working-directory: build/kian
         run: |
           xcrun --sdk macosx swiftc ios/ezcall/RelayWire.swift ios/ezcall/LocalData.swift ios/ezcall/SmsWorkflow.swift ios/ezcall/RelayPasscode.swift ios/Checks/WireCheck.swift -o "$RUNNER_TEMP/kian-wire"
           "$RUNNER_TEMP/kian-wire" tests/protocol-v1.json tests/protocol-scenario.json

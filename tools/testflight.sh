@@ -18,7 +18,7 @@ auth=(-allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKey
 python3 - <<'PY'
 import plistlib
 from pathlib import Path
-p=Path("build/kian/ios/Ezcall.entitlements")
+p=Path("ios/Ezcall.entitlements")
 with p.open("rb") as f: value=plistlib.load(f)
 value.pop("aps-environment", None)
 with p.open("wb") as f: plistlib.dump(value,f)
@@ -27,7 +27,7 @@ PY
 # Run ID plus attempt is monotonic for ordinary reruns of this workflow.
 number="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
 # Before upload, confirm this build number exceeds the previous build of the same version.
-xcodebuild -project build/kian/ios/ezcall.xcodeproj -scheme ezcall -configuration Release \
+xcodebuild -project ios/ezcall.xcodeproj -scheme ezcall -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$work/KianCall.xcarchive" \
   "${auth[@]}" DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
   EZCALL_CALLING_APP_ENTITLEMENTS=Ezcall.entitlements CURRENT_PROJECT_VERSION="$number" archive

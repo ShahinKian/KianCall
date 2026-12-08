@@ -1,4 +1,2 @@
-# Branding
-The approved KianCall concept guides the brand. Place the final rights-cleared opaque RGB 1024x1024 icon at app-icon.png. The preparation script applies it to both Android variants and iOS. The store workflow blocks until it exists.
-
-The icon must be supplied as an actual approved asset; no placeholder or upstream icon is substituted by TestFlight. The manual release workflow checks its dimensions, RGB format and transparency before signing.
+# KianCall branding
+app-icon.png is the supplied 1024px RGB icon. Applied copies: android/app/src/main/res/drawable-nodpi/kiancall_icon.png, legacy/src/main/res/drawable-nodpi/kiancall_icon.png and ios/ezcall/Assets.xcassets/KianCallAppIcon.appiconset/AppIcon.png. Update these together if the icon changes. Review rights for third-party marks before public distribution.
