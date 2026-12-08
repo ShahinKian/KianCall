@@ -79,8 +79,12 @@ internal object VoipPush {
     # Independent debug Android install identities; retain upstream code namespaces.
     replace("android/app/build.gradle.kts", 'applicationId = "app.ezcall.android"', 'applicationId = "com.kiancall.sender"')
     # KianCall has only an Android Sender and an iOS Receiver.
-    replace("android/settings.gradle.kts", 'include(":app", ":receiver")', 'include(":app")')
+    replace("android/settings.gradle.kts", 'include(":app", ":receiver")', 'include(":app", ":legacy")')
     shutil.rmtree(TARGET / "android/receiver")
+    shutil.copytree(ROOT / "legacy", TARGET / "android/legacy")
+    legacy_wire = TARGET / "android/legacy/src/main/java/app/ezcall/android"
+    legacy_wire.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(TARGET / (shared + "Wire.kt"), legacy_wire / "Wire.kt")
     manifest = "android/app/src/main/AndroidManifest.xml"
     replace(manifest, "    <application\n", "    <application\n        android:usesCleartextTraffic=\"false\"\n")
     replace(manifest, "@string/s_sender_name", "KianCall Sender")

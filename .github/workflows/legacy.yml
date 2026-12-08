@@ -1,0 +1,47 @@
+name: KianCall Android Sender Legacy
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  legacy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Select JDK 21
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+      - name: Prepare Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+          log-accepted-android-sdk-licenses: false
+      - run: python3 tools/prepare.py
+      - name: Build and verify Legacy
+        working-directory: build/kian/android
+        run: bash ./gradlew --no-daemon :legacy:assembleDebug :legacy:testDebugUnitTest
+      - name: Verify APK manifest and package
+        run: |
+          apk=build/kian/android/legacy/build/outputs/apk/debug/legacy-debug.apk
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          "$aapt" dump badging "$apk" > "$RUNNER_TEMP/legacy-badging.txt"
+          grep -F "sdkVersion:'23'" "$RUNNER_TEMP/legacy-badging.txt"
+          grep -F "package: name='com.kiancall.sender.legacy'" "$RUNNER_TEMP/legacy-badging.txt"
+          if "$aapt" dump permissions "$apk" | grep -q 'android.permission.INTERNET'; then exit 1; fi
+          mkdir -p "$RUNNER_TEMP/kiancall-legacy"
+          cp "$apk" "$RUNNER_TEMP/kiancall-legacy/KianCall-Sender-Legacy-debug.apk"
+          cd "$RUNNER_TEMP/kiancall-legacy"
+          sha256sum KianCall-Sender-Legacy-debug.apk > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: KianCall-Android-Sender-Legacy-debug
+          path: ${{ runner.temp }}/kiancall-legacy/
+          if-no-files-found: error

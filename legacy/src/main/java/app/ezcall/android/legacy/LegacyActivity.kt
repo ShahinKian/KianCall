@@ -1,0 +1,103 @@
+package app.ezcall.android.legacy
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.WindowManager
+import android.widget.*
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
+
+class LegacyActivity : Activity() {
+    private val handler = Handler(Looper.getMainLooper())
+    private lateinit var status: TextView
+    private lateinit var qr: ImageView
+    private lateinit var sms: CheckBox
+    private lateinit var calls: CheckBox
+    private lateinit var start: Button
+    private var rendered: String? = null
+    private val tick = object : Runnable {
+        override fun run() {
+            val current = LegacyRelayService.snapshot
+            status.text = current.status
+            start.isEnabled = !current.running && Build.VERSION.SDK_INT in 23..25
+            sms.isEnabled = start.isEnabled
+            calls.isEnabled = start.isEnabled
+            if (rendered != current.qr) {
+                rendered = current.qr
+                qr.setImageBitmap(current.qr?.let { code ->
+                    val matrix = QRCodeWriter().encode(code, BarcodeFormat.QR_CODE, 400, 400)
+                    Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888).apply {
+                        val pixels = IntArray(400 * 400) { i -> if (matrix[i % 400, i / 400]) Color.BLACK else Color.WHITE }
+                        setPixels(pixels, 0, 400, 0, 0, 400, 400)
+                    }
+                })
+            }
+            handler.postDelayed(this, 500)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val p = (20 * resources.displayMetrics.density).toInt()
+            setPadding(p, p, p, p)
+        }
+        root.addView(TextView(this).apply { text = "KianCall Sender Legacy"; textSize = 24f })
+        root.addView(TextView(this).apply {
+            text = "Android 6–7 only. Nearby iPhone, no cloud. Pairing is temporary; stopping the relay revokes its key. Incoming alerts only. Calls stay on this phone."
+        })
+        sms = CheckBox(this).apply { text = "Share incoming SMS during the authenticated session" }
+        calls = CheckBox(this).apply { text = "Share incoming call state (no caller number)" }
+        root.addView(sms)
+        root.addView(calls)
+        start = Button(this).apply { text = "Start visible relay and show pairing QR"; setOnClickListener { requestStart() } }
+        root.addView(start)
+        root.addView(Button(this).apply {
+            text = "Stop relay / revoke pairing"
+            setOnClickListener { stopService(Intent(this@LegacyActivity, LegacyRelayService::class.java)) }
+        })
+        root.addView(Button(this).apply {
+            text = "Open system hotspot settings"
+            setOnClickListener {
+                runCatching { startActivity(Intent("android.settings.TETHER_SETTINGS")) }
+                    .onFailure { runCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) } }
+            }
+        })
+        status = TextView(this)
+        root.addView(status)
+        qr = ImageView(this).apply { adjustViewBounds = true; contentDescription = "Temporary private pairing QR" }
+        root.addView(qr)
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun requestStart() {
+        if (Build.VERSION.SDK_INT !in 23..25 || LegacyRelayService.snapshot.running) return
+        val required = mutableListOf<String>()
+        if (sms.isChecked) required.add(Manifest.permission.RECEIVE_SMS)
+        if (calls.isChecked) required.add(Manifest.permission.READ_PHONE_STATE)
+        val missing = required.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 100) else launch()
+    }
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        if (code == 100 && results.isNotEmpty() && results.all { it == PackageManager.PERMISSION_GRANTED }) requestStart()
+        else if (code == 100) Toast.makeText(this, "Sharing not started. Permission declined.", Toast.LENGTH_LONG).show()
+    }
+    private fun launch() {
+        startService(Intent(this, LegacyRelayService::class.java)
+            .putExtra("sms", sms.isChecked).putExtra("calls", calls.isChecked))
+    }
+    override fun onStart() { super.onStart(); handler.post(tick) }
+    override fun onStop() { handler.removeCallbacks(tick); super.onStop() }
+}

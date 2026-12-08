@@ -12,3 +12,6 @@ cd build/kian/android
 JDK 21 and Android SDK 36. Windows: `py -3 tools/prepare.py` and `gradlew.bat`. On macOS open `build/kian/ios/ezcall.xcodeproj`. iOS uses independent bundle ID `com.kiancall.receiver` and derived widget/autofill IDs. The iOS CI artifact is unsigned and needs Apple signing/provisioning before installation. Internal upstream names, URLs and branding still need audit.
 
 Separate GitHub Actions produce a debug Sender APK and an unsigned Receiver IPA after tests. Android 6/7 Sender remains a compatibility target; current minimum SDK is 26. iOS minimum 16. Independent push wake-up is not configured; inspected upstream reporting, update polling and push routes are disabled. The owner must explicitly consent to categories and hotspot use. See [security and legacy plan](docs/SECURITY-AND-LEGACY.md). Do not use for sensitive content until physical-device and security testing pass.
+
+## Android 6/7 Sender Legacy
+Separate experimental module `legacy`, API 23 minimum. Build with `:legacy:assembleDebug :legacy:testDebugUnitTest`. See [Legacy features and limits](docs/LEGACY.md). The same iOS Receiver is the intended peer. No server is required for local relay or manual hotspot; disconnected iOS push wake requires separate infrastructure. Physical-device compatibility has not been validated.

@@ -1,0 +1,9 @@
+# KianCall Sender Legacy 0.1.0 — experimental
+Separate application ID com.kiancall.sender.legacy; minSdk 23 (Android 6), intended runtime 23–25 (Android 6/7). Modern Sender and iOS Receiver remain separate. This is a reduced-scope implementation, not a feature-complete port.
+
+Implemented: visible foreground relay, owner-initiated two-minute QR, ephemeral ECDH/AES-GCM using the pinned upstream Wire implementation, single authenticated iPhone session, key rotation, bounded GATT queue, authenticated ping/pong, explicit Stop/revoke, optional live incoming SMS and incoming call state alerts (no number), and manual system hotspot settings. Recent SMS are held in memory (20 items) only during a running pairing; no SMS history import or persistent credentials. Stop/restart requires forgetting the old pairing on iPhone and scanning the new code. No network permission, remote update, background boot start, remote privileged controls or cloud service. The iPhone app may retain its own received copies; clear them separately.
+
+Not implemented: remote outgoing SMS, outgoing calls, answering/hanging up, bidirectional cellular call audio, contacts, call history, automatic tethering, iOS disconnected push wake. Advertise these capabilities as disabled. No root, no ADB, no bypass of Android permission controls. Android 6/7 are unsupported operating systems and must not be used for sensitive communications without independent security assessment.
+
+Build: python3 tools/prepare.py; cd build/kian/android; ./gradlew :legacy:assembleDebug :legacy:testDebugUnitTest.
+CI checks package ID, API floor and absence of INTERNET permission. JVM tests do not establish device compatibility. Real API 23/24/25 installation, BLE advertising, QR and rotating keys, iPhone pairing, permission revocation, tampered/replayed packets, disconnect and foreground behavior, incoming SMS/call alerts and hotspot access are release gates. Do not treat debug builds as production.
