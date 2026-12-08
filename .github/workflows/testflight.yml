@@ -1,0 +1,41 @@
+name: KianCall TestFlight (manual)
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: Upload signed archive to App Store Connect (internal TestFlight)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: kiancall-testflight
+  cancel-in-progress: false
+jobs:
+  archive:
+    if: github.ref == 'refs/heads/main'
+    runs-on: xcode-27
+    timeout-minutes: 45
+    environment: testflight
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Require approved store icon
+        run: test -f branding/app-icon.png
+      - name: Prepare source
+        run: python3 tools/prepare.py
+      - name: Check protocol
+        working-directory: build/kian
+        run: |
+          xcrun --sdk macosx swiftc ios/ezcall/RelayWire.swift ios/ezcall/LocalData.swift ios/ezcall/SmsWorkflow.swift ios/ezcall/RelayPasscode.swift ios/Checks/WireCheck.swift -o "$RUNNER_TEMP/kian-wire"
+          "$RUNNER_TEMP/kian-wire" tests/protocol-v1.json tests/protocol-scenario.json
+      - name: Sign, archive and optionally upload
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          KIAN_UPLOAD: ${{ inputs.upload }}
+        run: bash tools/testflight.sh

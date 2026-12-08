@@ -99,6 +99,10 @@ internal object VoipPush {
     for plist in ["ios/ezcall/Info.plist", "ios/ezcallWidgets/Info.plist", "ios/ezcallAutoFill/Info.plist"]:
         replace(plist, "<key>CFBundleDisplayName</key>\n    <string>EasyCall</string>",
                 "<key>CFBundleDisplayName</key>\n    <string>KianCall</string>")
+    # Optional approved production icon; do not silently substitute concept art.
+    icon = ROOT / "branding" / "app-icon.png"
+    if icon.is_file():
+        subprocess.check_call(["python3", str(ROOT / "tools/apply_brand.py"), str(TARGET), str(icon)])
     test_dir = TARGET / "android/app/src/test/java/app/ezcall/android"
     test_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ROOT / "overlays/KianSecurityTest.kt", test_dir / "KianSecurityTest.kt")
