@@ -1,0 +1,10 @@
+<resources>
+    <style name="KianLegacyTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#087E91</item>
+        <item name="android:statusBarColor">#10243A</item>
+        <item name="android:navigationBarColor">#10243A</item>
+        <item name="android:windowBackground">#F1F5F9</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

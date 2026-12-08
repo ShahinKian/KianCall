@@ -17,11 +17,12 @@ class LegacyDialerActivity : Activity() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 24, 24, 24) }
         number = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_PHONE
-            hint = "Phone number"
+            setHint(R.string.legacy_number)
+            textDirection = android.view.View.TEXT_DIRECTION_LTR
             setText(intent.data?.takeIf { it.scheme == "tel" }?.schemeSpecificPart.orEmpty())
         }
         root.addView(number)
-        root.addView(Button(this).apply { text = "Call on Android"; setOnClickListener { dial() } })
+        root.addView(LegacyUi.button(this, R.string.legacy_dial, true) { dial() })
         setContentView(root)
     }
     private fun dial() {
@@ -32,6 +33,6 @@ class LegacyDialerActivity : Activity() {
         }
         runCatching { (getSystemService(TELECOM_SERVICE) as TelecomManager)
             .placeCall(Uri.fromParts("tel", address, null), Bundle()) }
-            .onFailure { Toast.makeText(this, "Unable to place call. Check phone settings.", Toast.LENGTH_LONG).show() }
+            .onFailure { Toast.makeText(this, R.string.legacy_dial_error, Toast.LENGTH_LONG).show() }
     }
 }

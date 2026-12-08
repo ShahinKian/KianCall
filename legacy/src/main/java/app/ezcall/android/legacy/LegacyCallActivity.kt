@@ -23,14 +23,14 @@ class LegacyCallActivity : Activity() {
                 root.removeAllViews()
                 for (call in calls) {
                     root.addView(TextView(this@LegacyCallActivity).apply {
-                        text = "Call: " + (LegacyInCallService.state(call) ?: "ending")
+                        text = LegacyUi.callState(this@LegacyCallActivity, LegacyInCallService.state(call))
                         textSize = 22f
                     })
                     if (call.state == Call.STATE_RINGING) root.addView(Button(this@LegacyCallActivity).apply {
-                        text = "Answer"; setOnClickListener { runCatching { LegacyInCallService.answer(call) } }
+                        setText(R.string.legacy_answer); setOnClickListener { runCatching { LegacyInCallService.answer(call) } }
                     })
                     root.addView(Button(this@LegacyCallActivity).apply {
-                        text = if (call.state == Call.STATE_RINGING) "Decline" else "End call"
+                        setText(if (call.state == Call.STATE_RINGING) R.string.legacy_decline else R.string.legacy_end)
                         setOnClickListener { runCatching { LegacyInCallService.end(call) } }
                     })
                 }

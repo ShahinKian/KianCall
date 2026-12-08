@@ -33,15 +33,20 @@ class LegacyActivity : Activity() {
             val current = LegacyRelayService.snapshot
             if (renderedStatus != current.status) {
                 renderedStatus = current.status
-                status.text = current.status
+                status.text = LegacyUi.stateText(this@LegacyActivity, current.status)
             }
             val now = android.os.SystemClock.elapsedRealtime()
             if (now - lastNetworkRead >= 5_000L) {
                 lastNetworkRead = now
                 val state = LegacyRelayService.localNetwork ?: LegacyNetworkStatus.read(this@LegacyActivity)
-                val wifi = when (state.wifi) { true -> "On"; false -> "Off"; null -> "Unknown" }
-                val internet = when (state.validated) { true -> "Validated"; false -> "Not validated"; null -> "Unknown" }
-                networkStatus.text = "Wi-Fi radio: $wifi\nUpstream: ${state.transport}\nInternet: $internet\nHotspot: check system settings"
+                val wifi = getString(when (state.wifi) { true -> R.string.legacy_on; false -> R.string.legacy_off; null -> R.string.legacy_unknown })
+                val internet = getString(when (state.validated) { true -> R.string.legacy_validated; false -> R.string.legacy_not_validated; null -> R.string.legacy_unknown })
+                val upstream = getString(when (state.transport) {
+                    "cellular" -> R.string.legacy_cellular; "wifi" -> R.string.legacy_wifi
+                    "vpn" -> R.string.legacy_vpn; "ethernet" -> R.string.legacy_ethernet
+                    "other" -> R.string.legacy_other; else -> R.string.legacy_unknown
+                })
+                networkStatus.text = getString(R.string.legacy_net_format, wifi, upstream, internet)
             }
             if (renderedRunning != current.running) {
                 renderedRunning = current.running
@@ -51,6 +56,7 @@ class LegacyActivity : Activity() {
             }
             if (rendered != current.qr) {
                 rendered = current.qr
+                qr.visibility = if (current.qr == null) android.view.View.GONE else android.view.View.VISIBLE
                 qr.setImageBitmap(current.qr?.let { code ->
                     val matrix = QRCodeWriter().encode(code, BarcodeFormat.QR_CODE, 400, 400)
                     Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888).apply {
@@ -71,54 +77,56 @@ class LegacyActivity : Activity() {
             val p = (20 * resources.displayMetrics.density).toInt()
             setPadding(p, p, p, p)
         }
-        root.addView(TextView(this).apply { text = "KianCall Sender Legacy"; textSize = 24f })
-        root.addView(TextView(this).apply {
-            text = "Android 6–7. Nearby iPhone, no cloud. Pairing enables SMS and dialing without per-command prompts. Call audio stays on Android. Stop revokes access. SMS and calls may incur carrier charges."
+        root.addView(LegacyUi.label(this, R.string.legacy_app_name, 27f, true))
+        root.addView(LegacyUi.label(this, R.string.legacy_subtitle, 12f, true))
+        root.addView(LegacyUi.label(this, R.string.legacy_intro))
+        val connection = LegacyUi.card(this, R.string.legacy_connection)
+        status = LegacyUi.label(this, R.string.legacy_stopped, 17f, true)
+        connection.addView(status)
+        qr = ImageView(this).apply {
+            adjustViewBounds = true
+            contentDescription = getString(R.string.legacy_qr)
+            visibility = android.view.View.GONE
+        }
+        connection.addView(qr)
+        root.addView(connection)
+        val sharing = LegacyUi.card(this, R.string.legacy_permissions)
+        sms = CheckBox(this).apply { setText(R.string.legacy_sms); isChecked = savedInstanceState?.getBoolean("sms", true) ?: true }
+        calls = CheckBox(this).apply { setText(R.string.legacy_calls); isChecked = savedInstanceState?.getBoolean("calls", true) ?: true }
+        sharing.addView(sms)
+        sharing.addView(calls)
+        start = LegacyUi.button(this, R.string.legacy_start, true) { requestStart() }
+        sharing.addView(start)
+        sharing.addView(LegacyUi.button(this, R.string.legacy_stop) {
+            stopService(Intent(this@LegacyActivity, LegacyRelayService::class.java))
         })
-        sms = CheckBox(this).apply { text = "Allow receiving and sending SMS from paired iPhone"; isChecked = true }
-        calls = CheckBox(this).apply { text = "Allow call alerts and dialing from paired iPhone"; isChecked = true }
-        root.addView(sms)
-        root.addView(calls)
-        start = Button(this).apply { text = "Start visible relay and show pairing QR"; setOnClickListener { requestStart() } }
-        root.addView(start)
-        root.addView(Button(this).apply {
-            text = "Stop relay / revoke pairing"
-            setOnClickListener { stopService(Intent(this@LegacyActivity, LegacyRelayService::class.java)) }
+        root.addView(sharing)
+        val internet = LegacyUi.card(this, R.string.legacy_internet)
+        networkStatus = TextView(this).apply { textSize = 15f; setTextColor(LegacyUi.navy) }
+        internet.addView(networkStatus)
+        internet.addView(LegacyUi.label(this, R.string.legacy_net_hint))
+        internet.addView(LegacyUi.button(this, R.string.legacy_hotspot) {
+            runCatching { startActivity(Intent("android.settings.TETHER_SETTINGS")) }
+                .onFailure { runCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) } }
         })
-        root.addView(Button(this).apply {
-            text = "Open system hotspot settings"
-            setOnClickListener {
-                runCatching { startActivity(Intent("android.settings.TETHER_SETTINGS")) }
-                    .onFailure { runCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) } }
-            }
+        internet.addView(LegacyUi.button(this, R.string.legacy_data) {
+            runCatching { startActivity(Intent(Settings.ACTION_DATA_ROAMING_SETTINGS)) }
+                .onFailure { runCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) } }
         })
-        root.addView(Button(this).apply {
-            text = "Open mobile data settings"
-            setOnClickListener {
-                runCatching { startActivity(Intent(Settings.ACTION_DATA_ROAMING_SETTINGS)) }
-                    .onFailure { runCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) } }
-            }
+        root.addView(internet)
+        val phone = LegacyUi.card(this, R.string.legacy_phone)
+        phone.addView(LegacyUi.button(this, R.string.legacy_default_phone) {
+            val telecom = getSystemService(TELECOM_SERVICE) as android.telecom.TelecomManager
+            if (telecom.defaultDialerPackage == packageName) {
+                Toast.makeText(this, R.string.legacy_already, Toast.LENGTH_SHORT).show()
+            } else runCatching { startActivity(Intent(android.telecom.TelecomManager.ACTION_CHANGE_DEFAULT_DIALER)
+                .putExtra(android.telecom.TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME, packageName)) }
+                .onFailure { Toast.makeText(this, R.string.legacy_unavailable, Toast.LENGTH_LONG).show() }
         })
-        networkStatus = TextView(this)
-        root.addView(networkStatus)
-        root.addView(TextView(this).apply {
-            text = "Internet: enable mobile data and the system hotspot on Android, then join its Wi-Fi on iPhone. Bluetooth stays connected for relay commands. Automatic hotspot switching is not supported on this version."
+        phone.addView(LegacyUi.button(this, R.string.legacy_dial) {
+            startActivity(Intent(this, LegacyDialerActivity::class.java))
         })
-        root.addView(Button(this).apply {
-            text = "Enable full call control (default phone app)"
-            setOnClickListener {
-                val telecom = getSystemService(TELECOM_SERVICE) as android.telecom.TelecomManager
-                if (telecom.defaultDialerPackage == packageName) {
-                    Toast.makeText(this@LegacyActivity, "KianCall is already the default phone app.", Toast.LENGTH_SHORT).show()
-                } else runCatching { startActivity(Intent(android.telecom.TelecomManager.ACTION_CHANGE_DEFAULT_DIALER)
-                    .putExtra(android.telecom.TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME, packageName)) }
-                    .onFailure { Toast.makeText(this@LegacyActivity, "Default phone selection unavailable.", Toast.LENGTH_LONG).show() }
-            }
-        })
-        status = TextView(this)
-        root.addView(status)
-        qr = ImageView(this).apply { adjustViewBounds = true; contentDescription = "Temporary private pairing QR" }
-        root.addView(qr)
+        root.addView(phone)
         setContentView(ScrollView(this).apply { addView(root) })
     }
 
@@ -139,11 +147,15 @@ class LegacyActivity : Activity() {
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
         if (code == 100 && results.isNotEmpty() && results.all { it == PackageManager.PERMISSION_GRANTED }) requestStart()
-        else if (code == 100) Toast.makeText(this, "Sharing not started. Permission declined.", Toast.LENGTH_LONG).show()
+        else if (code == 100) Toast.makeText(this, R.string.legacy_denied, Toast.LENGTH_LONG).show()
     }
     private fun launch() {
         startService(Intent(this, LegacyRelayService::class.java)
             .putExtra("sms", sms.isChecked).putExtra("calls", calls.isChecked))
+    }
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("sms", sms.isChecked); outState.putBoolean("calls", calls.isChecked)
+        super.onSaveInstanceState(outState)
     }
     override fun onStart() { super.onStart(); handler.post(tick) }
     override fun onStop() { handler.removeCallbacks(tick); super.onStop() }
