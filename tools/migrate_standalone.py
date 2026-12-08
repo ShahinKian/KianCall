@@ -23,27 +23,11 @@ for name in ("LICENSE", "THIRD_PARTY.md"):
     source = generated / name
     if source.is_file():
         shutil.copy2(source, root / name)
-# Keep the already applied branding and security modifications in actual source.
-for name in ("android", "legacy", "ios", "testflight"):
-    path = root / ".github/workflows" / (name + ".yml")
-    raw = path.read_text()
-    raw = raw.replace("          submodules: recursive\n", "")
-    raw = re.sub(r"      - name: (?:Materialize reviewed candidate|Prepare source)\n        run: python3 tools/prepare.py\n", "", raw)
-    raw = raw.replace("      - run: python3 tools/prepare.py\n", "")
-    raw = raw.replace("        working-directory: build/kian\n", "")
-    raw = raw.replace("build/kian/", "")
-    for entry in ("tools/prepare.py", ".gitmodules", "upstream"):
-        raw = raw.replace("      - '" + entry + "'\n", "")
-    if name != "testflight":
-        raw = raw.replace("      - 'android/**'\n", "      - 'tests/**'\n      - 'android/**'\n")
-    path.write_text(raw)
-sign = root / "tools/testflight.sh"
-sign.write_text(sign.read_text().replace("build/kian/", ""))
-subprocess.run(["git", "rm", "-f", "upstream"], cwd=root, check=True)
-for path in (root / ".gitmodules", root / "tools/prepare.py", root / ".github/workflows/standalone-source.yml"):
-    path.unlink(missing_ok=True)
+# Preserve workflow files byte-for-byte: the Actions token cannot change them.
+# Keep the pinned baseline and migration scripts until direct-build CI is adopted.
+# The connector can update workflows in a separate reviewed commit.
 (root / "README.md").write_text("""# KianCall
-Independent source snapshot derived from MIT-licensed EZcall. See LICENSE and THIRD_PARTY.md.
+Independent source snapshot derived from MIT-licensed EZcall. See LICENSE and THIRD_PARTY.md.\nMigration candidate: existing CI still uses the pinned baseline until workflows are updated separately.
 
 - android/: Android Studio Gradle project, modern Sender app and shared code.
 - legacy/: Android 6/7 module, included by android/settings.gradle.kts.

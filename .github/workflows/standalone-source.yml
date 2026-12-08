@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/standalone-source.yml']
+    paths: ['.github/workflows/standalone-source.yml', 'tools/migrate_standalone.py']
 permissions:
   contents: write
 concurrency:
@@ -30,6 +30,7 @@ jobs:
           git switch -c "$branch"
           python3 tools/migrate_standalone.py
           git add -A
+          git diff --cached --exit-code -- .github/workflows
           git diff --cached --stat
           git -c user.name="KianCall CI" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Materialize independent Android and iOS source projects"
           git push origin "HEAD:refs/heads/$branch"
