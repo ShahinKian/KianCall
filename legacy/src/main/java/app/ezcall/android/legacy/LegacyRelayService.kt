@@ -37,6 +37,8 @@ class LegacyRelayService : Service() {
         private const val ENROLL_MS = 120_000L
         private const val HANDSHAKE_MS = 16_000L
         private const val QUEUE_LIMIT = 128 * 1024
+        private const val CONNECTED_STATUS_MS = 15_000L
+        private const val IDLE_STATUS_MS = 60_000L
         private var live: LegacyRelayService? = null
         @Volatile internal var localNetwork: LegacyNetworkStatus? = null
             private set
@@ -100,7 +102,7 @@ class LegacyRelayService : Service() {
                 localNetwork = LegacyNetworkStatus.read(this@LegacyRelayService)
                 if (authenticated) { sendCapabilities(); publishStatus() }
             }.onFailure { dropPeer() }
-            main.postDelayed(this, 15_000L)
+            main.postDelayed(this, if (authenticated) CONNECTED_STATUS_MS else IDLE_STATUS_MS)
         }
     }
     private val dialExpiry = Runnable {
@@ -142,10 +144,11 @@ class LegacyRelayService : Service() {
             service.addCharacteristic(tx)
             check(gatt?.addService(service) == true)
             val filter = IntentFilter().apply {
+                addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
                 if (smsAllowed) addAction(Telephony.Sms.Intents.SMS_RECEIVED_ACTION)
                 if (callsAllowed) addAction(TelephonyManager.ACTION_PHONE_STATE_CHANGED)
             }
-            if (smsAllowed || callsAllowed) { registerReceiver(events, filter); registered = true }
+            registerReceiver(events, filter); registered = true
             if (callsAllowed) runCatching {
                 (getSystemService(TELEPHONY_SERVICE) as TelephonyManager).listen(signalListener, android.telephony.PhoneStateListener.LISTEN_SIGNAL_STRENGTHS)
                 signalListening = true
@@ -202,6 +205,8 @@ class LegacyRelayService : Service() {
                 } else if (peer == device) {
                     peer = null
                     resetLink()
+                    main.removeCallbacks(statusTick)
+                    main.postDelayed(statusTick, IDLE_STATUS_MS)
                     snapshot = Snapshot(true, if (paired) "Waiting for paired iPhone" else "Scan QR on iPhone", pendingQr)
                 }
             }
@@ -270,6 +275,8 @@ class LegacyRelayService : Service() {
             main.removeCallbacks(enrollmentExpiry)
             main.removeCallbacks(handshakeExpiry)
             snapshot = Snapshot(true, "Authenticated iPhone connected")
+            main.removeCallbacks(statusTick)
+            main.post(statusTick)
             send(JSONObject().put("type", "ready"))
             refreshNative()
             sendCapabilities()
@@ -394,13 +401,24 @@ class LegacyRelayService : Service() {
         peer = null
         resetLink()
         if (device != null) runCatching { gatt?.cancelConnection(device) }
-        if (!closing) snapshot = Snapshot(true, if (paired) "Waiting for paired iPhone" else "Scan QR on iPhone", pendingQr)
+        if (!closing) {
+            main.removeCallbacks(statusTick)
+            main.postDelayed(statusTick, IDLE_STATUS_MS)
+            snapshot = Snapshot(true, if (paired) "Waiting for paired iPhone" else "Scan QR on iPhone", pendingQr)
+        }
     }
     private val events = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (closing || !started) return
             runCatching {
                 when (intent.action) {
+                    BluetoothAdapter.ACTION_STATE_CHANGED -> {
+                        val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+                        if (state == BluetoothAdapter.STATE_TURNING_OFF || state == BluetoothAdapter.STATE_OFF) {
+                            // Revoke rather than retain a stale GATT server or silently restart sharing.
+                            shutdown("Bluetooth turned off. Start a new relay to pair again.")
+                        }
+                    }
                     Telephony.Sms.Intents.SMS_RECEIVED_ACTION -> if (smsAllowed && permitted(Manifest.permission.RECEIVE_SMS)) {
                         val parts = Telephony.Sms.Intents.getMessagesFromIntent(intent)
                         if (parts.isEmpty()) return@runCatching

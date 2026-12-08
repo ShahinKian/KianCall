@@ -26,10 +26,15 @@ class LegacyActivity : Activity() {
     private lateinit var calls: CheckBox
     private lateinit var start: Button
     private var rendered: String? = null
+    private var renderedStatus: String? = null
+    private var renderedRunning: Boolean? = null
     private val tick = object : Runnable {
         override fun run() {
             val current = LegacyRelayService.snapshot
-            status.text = current.status
+            if (renderedStatus != current.status) {
+                renderedStatus = current.status
+                status.text = current.status
+            }
             val now = android.os.SystemClock.elapsedRealtime()
             if (now - lastNetworkRead >= 5_000L) {
                 lastNetworkRead = now
@@ -38,9 +43,12 @@ class LegacyActivity : Activity() {
                 val internet = when (state.validated) { true -> "Validated"; false -> "Not validated"; null -> "Unknown" }
                 networkStatus.text = "Wi-Fi radio: $wifi\nUpstream: ${state.transport}\nInternet: $internet\nHotspot: check system settings"
             }
-            start.isEnabled = !current.running && Build.VERSION.SDK_INT in 23..25
-            sms.isEnabled = start.isEnabled
-            calls.isEnabled = start.isEnabled
+            if (renderedRunning != current.running) {
+                renderedRunning = current.running
+                start.isEnabled = !current.running && Build.VERSION.SDK_INT in 23..25
+                sms.isEnabled = start.isEnabled
+                calls.isEnabled = start.isEnabled
+            }
             if (rendered != current.qr) {
                 rendered = current.qr
                 qr.setImageBitmap(current.qr?.let { code ->
@@ -51,7 +59,7 @@ class LegacyActivity : Activity() {
                     }
                 })
             }
-            handler.postDelayed(this, 500)
+            handler.postDelayed(this, if (current.qr != null) 500L else 1_000L)
         }
     }
 
