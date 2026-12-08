@@ -31,6 +31,7 @@ xcodebuild -project build/kian/ios/ezcall.xcodeproj -scheme ezcall -configuratio
   -destination 'generic/platform=iOS' -archivePath "$work/KianCall.xcarchive" \
   "${auth[@]}" DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
   EZCALL_CALLING_APP_ENTITLEMENTS=Ezcall.entitlements CURRENT_PROJECT_VERSION="$number" archive
+python3 tools/verify_testflight.py --archive "$work/KianCall.xcarchive" --version "$number"
 if [[ "${KIAN_UPLOAD:-false}" != true ]]; then
   echo "Signed archive validation finished; upload not requested."
   exit 0

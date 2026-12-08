@@ -7,3 +7,6 @@ This workflow is manual, main-only, and isolated from unsigned CI. It never uplo
 5. Actions > KianCall TestFlight (manual) > Run workflow, upload=false first. Once signing and archive pass, run again with upload=true. This requests an internal-testing-only build, not a public release or external beta.
 6. In App Store Connect > TestFlight wait for processing, answer export compliance accurately (relay uses cryptography), and assign the build to internal testers. Install via TestFlight. Apple may reject SDKs, entitlements, signing or metadata; this workflow is not yet verified with the owner's account.
 Official references: https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/ and https://developer.apple.com/videos/play/wwdc2021/10204/.
+
+## Signed archive gate
+The manual workflow validates the approved RGB PNG before generating source. After signing, it verifies the main and extension bundle IDs, build numbers, signatures, team and application identifiers before optional upload. Local-only entitlements are checked and upload is blocked on mismatch. The default run remains archive-validation only; archives and temporary keys are not published as artifacts. The owner must still supply the approved rights-cleared icon and App Store Connect secrets. Real signing has not yet been exercised.
