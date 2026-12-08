@@ -67,13 +67,12 @@ internal object VoipPush {
                 getString(R.string.kian_sms_summary, status(Feature.SMS.active(this@MainActivity)),
                     status(Feature.SEND_SMS.active(this@MainActivity)))).view, space())
             addView(divider(), space())
-            addView(statusRow(R.drawable.ic_headset, getString(R.string.kian_audio),
-                getString(R.string.kian_audio_hint)).view, space())
+            addView(settingsRow(R.drawable.ic_headset, getString(R.string.kian_audio),
+                audioTitle()) { openSenderPage(Page.AUDIO) }.view, space())
             addView(divider(), space())
             addView(settingsRow(R.drawable.ic_settings, getString(R.string.kian_network),
                 status(SenderNetworkControl.allowed(this@MainActivity))) {
-                runCatching { startActivity(Intent("android.settings.TETHER_SETTINGS")) }
-                    .onFailure { runCatching { startActivity(Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS)) } }
+                openSenderPage(Page.SHARING)
             }.view, space())
         }
         return surfaceCard(group)
@@ -93,7 +92,7 @@ internal object VoipPush {
         "kian_sms_summary": ("Receive: %1$s · Send: %2$s", "دریافت: %1$s · ارسال: %2$s"),
         "kian_audio": ("Call audio", "صدای مکالمه"),
         "kian_audio_hint": ("Check the Audio tab for setup and testing.", "برای راه‌اندازی و آزمایش، بخش صدا را بررسی کنید."),
-        "kian_network": ("Remote network permission · Hotspot settings", "مجوز مدیریت شبکه · تنظیمات نقطه اتصال"),
+        "kian_network": ("Remote network permission · Setup", "مجوز مدیریت شبکه · راه‌اندازی"),
     }
     for index, lang in enumerate(("values", "values-fa")):
         resources = ET.Element("resources")
@@ -101,3 +100,13 @@ internal object VoipPush {
             ET.SubElement(resources, "string", name=key).text = values[index]
         dest = TARGET / "android/app/src/main/res" / lang / "kian_dashboard.xml"
         ET.ElementTree(resources).write(dest, encoding="utf-8", xml_declaration=True)
+
+    # Separate direct setup from system hotspot fallback. Existing owner opt-in remains mandatory.
+    replace(main, "            if (!inGuide) panel.addView(kianSharingSummary(), space(top = 12))",
+            """            if (!inGuide) {
+                panel.addView(kianSharingSummary(), space(top = 12))
+                panel.addView(outlineButton(getString(R.string.kian_hotspot_title)) {
+                    runCatching { startActivity(Intent("android.settings.TETHER_SETTINGS")) }
+                        .onFailure { runCatching { startActivity(Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS)) } }
+                }, space(top = 8))
+            }""")

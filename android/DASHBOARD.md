@@ -1,2 +1,4 @@
 # Sender dashboard
 The existing EZcall Material connection screen gains a sharing summary after authentication. It displays configured call and SMS permissions and network opt-in, not verified end-to-end availability. Audio setup remains in the upstream Audio tab. The network row opens system tethering settings; it does not change remote access or activate hotspot automatically. English and Persian resources follow the app language. Existing dark theme, accessibility and sharing controls remain intact. Physical-device layout and functional testing remain required.
+
+Audio row now opens the original EZcall Audio setup/test screen and shows the upstream audio status at dashboard render time. Network row opens Sharing so the owner can enable advanced network permissions; the separate hotspot button retains the manual fallback. No new privileged API or automatic permission grant is introduced. Actual two-way audio and tethering require device verification.
