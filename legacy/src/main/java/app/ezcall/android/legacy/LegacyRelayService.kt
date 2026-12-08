@@ -38,6 +38,8 @@ class LegacyRelayService : Service() {
         private const val HANDSHAKE_MS = 16_000L
         private const val QUEUE_LIMIT = 128 * 1024
         private var live: LegacyRelayService? = null
+        @Volatile internal var localNetwork: LegacyNetworkStatus? = null
+            private set
         internal fun nativeChanged() {
             live?.let { service -> runCatching { service.refreshNative() }.onFailure { service.dropPeer() } }
         }
@@ -78,6 +80,13 @@ class LegacyRelayService : Service() {
     private var dialId: String? = null
     private var lastDialAt = -30_000L
     private var lastStatus: String? = null
+    private var cellularSignal: Int? = null
+    private var signalListening = false
+    private val signalListener = object : android.telephony.PhoneStateListener() {
+        override fun onSignalStrengthsChanged(signalStrength: android.telephony.SignalStrength?) {
+            cellularSignal = if (signalStrength == null) null else runCatching { signalStrength.level }.getOrNull()?.takeIf { it in 0..4 }
+        }
+    }
     private var nativeCall: android.telecom.Call? = null
     private var nativeControl = false
     private var lastCapabilities: String? = null
@@ -88,6 +97,7 @@ class LegacyRelayService : Service() {
             if (closing) return
             runCatching {
                 refreshNative()
+                localNetwork = LegacyNetworkStatus.read(this@LegacyRelayService)
                 if (authenticated) { sendCapabilities(); publishStatus() }
             }.onFailure { dropPeer() }
             main.postDelayed(this, 15_000L)
@@ -136,6 +146,10 @@ class LegacyRelayService : Service() {
                 if (callsAllowed) addAction(TelephonyManager.ACTION_PHONE_STATE_CHANGED)
             }
             if (smsAllowed || callsAllowed) { registerReceiver(events, filter); registered = true }
+            if (callsAllowed) runCatching {
+                (getSystemService(TELEPHONY_SERVICE) as TelephonyManager).listen(signalListener, android.telephony.PhoneStateListener.LISTEN_SIGNAL_STRENGTHS)
+                signalListening = true
+            }
             main.postDelayed(enrollmentExpiry, ENROLL_MS)
             main.post(statusTick)
         } catch (_: Exception) { shutdown("BLE peripheral mode is unavailable. Check Bluetooth and device support.") }
@@ -290,6 +304,9 @@ class LegacyRelayService : Service() {
         val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
         val packet = JSONObject().put("type", "sender_status").put("network_allowed", false)
         if (level >= 0 && scale > 0) packet.put("battery", (level * 100 / scale).coerceIn(0, 100))
+        if (callsAllowed && permitted(Manifest.permission.READ_PHONE_STATE)) cellularSignal?.let { packet.put("cellular_signal", it) }
+        // EZcall exposes network switches only when control is supported. Never advertise write access here.
+        packet.put("network_ready", false).put("wifi_tools", false)
         val signature = packet.toString()
         if (force || signature != lastStatus) { send(packet); lastStatus = signature }
     }
@@ -542,6 +559,11 @@ class LegacyRelayService : Service() {
     }
     private fun cleanup() {
         main.removeCallbacksAndMessages(null)
+        if (signalListening) {
+            runCatching { (getSystemService(TELEPHONY_SERVICE) as TelephonyManager).listen(signalListener, android.telephony.PhoneStateListener.LISTEN_NONE) }
+            signalListening = false
+        }
+        cellularSignal = null; localNetwork = null
         if (registered) { runCatching { unregisterReceiver(events) }; registered = false }
         dropPeer()
         runCatching { advertiser?.stopAdvertising(ads) }

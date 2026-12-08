@@ -19,6 +19,8 @@ import com.google.zxing.qrcode.QRCodeWriter
 class LegacyActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var status: TextView
+    private lateinit var networkStatus: TextView
+    private var lastNetworkRead = -15_000L
     private lateinit var qr: ImageView
     private lateinit var sms: CheckBox
     private lateinit var calls: CheckBox
@@ -28,6 +30,14 @@ class LegacyActivity : Activity() {
         override fun run() {
             val current = LegacyRelayService.snapshot
             status.text = current.status
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastNetworkRead >= 5_000L) {
+                lastNetworkRead = now
+                val state = LegacyRelayService.localNetwork ?: LegacyNetworkStatus.read(this@LegacyActivity)
+                val wifi = when (state.wifi) { true -> "On"; false -> "Off"; null -> "Unknown" }
+                val internet = when (state.validated) { true -> "Validated"; false -> "Not validated"; null -> "Unknown" }
+                networkStatus.text = "Wi-Fi radio: $wifi\nUpstream: ${state.transport}\nInternet: $internet\nHotspot: check system settings"
+            }
             start.isEnabled = !current.running && Build.VERSION.SDK_INT in 23..25
             sms.isEnabled = start.isEnabled
             calls.isEnabled = start.isEnabled
@@ -74,6 +84,15 @@ class LegacyActivity : Activity() {
                     .onFailure { runCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) } }
             }
         })
+        root.addView(Button(this).apply {
+            text = "Open mobile data settings"
+            setOnClickListener {
+                runCatching { startActivity(Intent(Settings.ACTION_DATA_ROAMING_SETTINGS)) }
+                    .onFailure { runCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) } }
+            }
+        })
+        networkStatus = TextView(this)
+        root.addView(networkStatus)
         root.addView(TextView(this).apply {
             text = "Internet: enable mobile data and the system hotspot on Android, then join its Wi-Fi on iPhone. Bluetooth stays connected for relay commands. Automatic hotspot switching is not supported on this version."
         })
