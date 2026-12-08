@@ -71,7 +71,7 @@ class LegacyRelayService : Service() {
     private var inflight = false
     private val pending = ArrayDeque<ByteArray>()
     private var queuedBytes = 0
-    private val smsHistory = ArrayDeque<JSONObject>()
+    private val smsHistory = LegacySmsWindow<JSONObject>(20, 32 * 1024) { it.toString().toByteArray(Charsets.UTF_8).size + 256 }
     private var callId: String? = null
     private var callDate = 0L
     private var callAddress = ""
@@ -102,7 +102,8 @@ class LegacyRelayService : Service() {
                 localNetwork = LegacyNetworkStatus.read(this@LegacyRelayService)
                 if (authenticated) { sendCapabilities(); publishStatus() }
             }.onFailure { dropPeer() }
-            main.postDelayed(this, if (authenticated) CONNECTED_STATUS_MS else IDLE_STATUS_MS)
+            main.removeCallbacks(this)
+            if (!closing) main.postDelayed(this, if (authenticated) CONNECTED_STATUS_MS else IDLE_STATUS_MS)
         }
     }
     private val dialExpiry = Runnable {
@@ -291,7 +292,7 @@ class LegacyRelayService : Service() {
             "sync" -> if (validId(id)) {
                 send(JSONObject().put("type", "sync_begin").put("id", id))
                 if (smsAllowed && permitted(Manifest.permission.RECEIVE_SMS)) {
-                    for (sms in smsHistory) send(JSONObject().put("type", "sms_batch").put("id", id).put("items", JSONArray().put(sms)))
+                    for (sms in smsHistory.snapshot()) send(JSONObject().put("type", "sms_batch").put("id", id).put("items", JSONArray().put(sms)))
                 }
                 send(JSONObject().put("type", "sync_end").put("id", id))
             }
@@ -419,7 +420,7 @@ class LegacyRelayService : Service() {
                             shutdown("Bluetooth turned off. Start a new relay to pair again.")
                         }
                     }
-                    Telephony.Sms.Intents.SMS_RECEIVED_ACTION -> if (smsAllowed && permitted(Manifest.permission.RECEIVE_SMS)) {
+                    Telephony.Sms.Intents.SMS_RECEIVED_ACTION -> if (paired && smsAllowed && permitted(Manifest.permission.RECEIVE_SMS)) {
                         val parts = Telephony.Sms.Intents.getMessagesFromIntent(intent)
                         if (parts.isEmpty()) return@runCatching
                         val address = parts.first().originatingAddress ?: return@runCatching
@@ -428,8 +429,7 @@ class LegacyRelayService : Service() {
                         if (address.toByteArray().size > 256 || body.isEmpty() || body.toByteArray().size > 4096) return@runCatching
                         val row = JSONObject().put("id", UUID.randomUUID().toString()).put("address", address)
                             .put("body", body).put("date", parts.first().timestampMillis).put("direction", "in")
-                        if (smsHistory.size >= 20) smsHistory.removeFirst()
-                        smsHistory.addLast(row)
+                        smsHistory.add(row)
                         if (authenticated) send(JSONObject(row.toString()).put("type", "sms"))
                     }
                     TelephonyManager.ACTION_PHONE_STATE_CHANGED -> if (callsAllowed && permitted(Manifest.permission.READ_PHONE_STATE)) {

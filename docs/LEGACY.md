@@ -22,3 +22,6 @@ Connected status sampling remains 15 seconds, idle/disconnected sampling is 60 s
 
 ## Legacy interface refresh
 Native API 23-compatible card layout, English and Persian resources following device language, RTL support, explicit sharing controls, private pairing QR, local network status, and a local dialer shortcut. Known relay states and local call controls are localized; uncommon raw system/service errors and notification strings remain English. Rotation preserves unsubmitted permission choices. No change to wire protocol or remote authorization. Test Persian layout, large text, narrow screens, QR readability, screen rotation, and call screens on actual devices.
+
+### SMS privacy and queue hardening
+Incoming SMS history is collected only after the first authenticated pairing. The in-memory history holds at most 20 messages and a 32 KiB estimated encoded-wire budget, evicting oldest messages when needed. This bounds history contribution to the BLE queue; concurrent traffic may still require reconnect. Stop clears history. No changes to SIM call audio support.
