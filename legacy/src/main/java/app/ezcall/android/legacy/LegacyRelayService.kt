@@ -62,6 +62,7 @@ class LegacyRelayService : Service() {
     private lateinit var tx: BluetoothGattCharacteristic
     private val enrollmentExpiry = Runnable { if (!paired) shutdown("Pairing expired. Start a new relay.") }
     private val handshakeExpiry = Runnable { if (!authenticated) dropPeer() }
+    private val indicationExpiry = Runnable { if (inflight) dropPeer() }
 
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -182,8 +183,11 @@ class LegacyRelayService : Service() {
         override fun onNotificationSent(device: BluetoothDevice, status: Int) {
             main.post {
                 if (device != peer || !inflight) return@post
+                main.removeCallbacks(indicationExpiry)
                 inflight = false
-                if (status == BluetoothGatt.GATT_SUCCESS) pump() else dropPeer()
+                if (status == BluetoothGatt.GATT_SUCCESS) {
+                    runCatching { pump() }.onFailure { dropPeer() }
+                } else dropPeer()
             }
         }
     }
@@ -260,9 +264,12 @@ class LegacyRelayService : Service() {
         tx.value = part
         inflight = true
         check(gatt?.notifyCharacteristicChanged(device, tx, true) == true)
+        main.removeCallbacks(indicationExpiry)
+        main.postDelayed(indicationExpiry, 10_000L)
     }
     private fun resetLink() {
         main.removeCallbacks(handshakeExpiry)
+        main.removeCallbacks(indicationExpiry)
         session?.next?.fill(0)
         session = null; authenticated = false; subscribed = false; inflight = false; mtuPayload = 20
         reader = Wire.Reader(); pending.clear(); queuedBytes = 0

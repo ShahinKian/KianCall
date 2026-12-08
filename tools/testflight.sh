@@ -26,6 +26,7 @@ PY
 # App Store build numbers must be unique for each version.
 # Run ID plus attempt is monotonic for ordinary reruns of this workflow.
 number="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+# Before upload, confirm this build number exceeds the previous build of the same version.
 xcodebuild -project build/kian/ios/ezcall.xcodeproj -scheme ezcall -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$work/KianCall.xcarchive" \
   "${auth[@]}" DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \

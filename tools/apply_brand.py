@@ -31,9 +31,9 @@ for role in ("app", "legacy"):
     ET.fromstring(raw)
     manifest.write_text(raw, encoding="utf-8")
 # Use a uniquely named asset catalog entry, avoiding ambiguity with upstream .icon files.
-assets = list((target / "ios/ezcall").rglob("*.xcassets"))
-if not assets:
-    raise ValueError("No iOS asset catalog")
+assets = [target / "ios/ezcall/Assets.xcassets"]
+if not assets[0].is_dir():
+    raise ValueError("Expected pinned EZcall main asset catalog")
 dest = assets[0] / "KianCallAppIcon.appiconset"
 dest.mkdir(exist_ok=True)
 shutil.copyfile(icon, dest / "AppIcon.png")

@@ -2,10 +2,32 @@ name: KianCall Android Sender Legacy
 on:
   push:
     branches: [main]
+    paths:
+      - 'tools/prepare.py'
+      - 'tools/apply_brand.py'
+      - 'branding/**'
+      - 'overlays/**'
+      - '.gitmodules'
+      - 'upstream'
+      - 'legacy/**'
+      - '.github/workflows/legacy.yml'
   pull_request:
+    branches: [main]
+    paths:
+      - 'tools/prepare.py'
+      - 'tools/apply_brand.py'
+      - 'branding/**'
+      - 'overlays/**'
+      - '.gitmodules'
+      - 'upstream'
+      - 'legacy/**'
+      - '.github/workflows/legacy.yml'
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   legacy:
     runs-on: ubuntu-24.04
@@ -19,6 +41,10 @@ jobs:
         run: |
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+      - name: Cache Gradle dependencies
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          cache-provider: basic
       - name: Prepare Android SDK
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
         with:
@@ -45,3 +71,4 @@ jobs:
           name: KianCall-Android-Sender-Legacy-debug
           path: ${{ runner.temp }}/kiancall-legacy/
           if-no-files-found: error
+          retention-days: 7

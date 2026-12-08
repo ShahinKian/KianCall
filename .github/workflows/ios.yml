@@ -2,10 +2,30 @@ name: KianCall iOS Receiver
 on:
   push:
     branches: [main]
+    paths:
+      - 'tools/prepare.py'
+      - 'tools/apply_brand.py'
+      - 'branding/**'
+      - 'overlays/**'
+      - '.gitmodules'
+      - 'upstream'
+      - '.github/workflows/ios.yml'
   pull_request:
+    branches: [main]
+    paths:
+      - 'tools/prepare.py'
+      - 'tools/apply_brand.py'
+      - 'branding/**'
+      - 'overlays/**'
+      - '.gitmodules'
+      - 'upstream'
+      - '.github/workflows/ios.yml'
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   receiver:
     runs-on: xcode-27
@@ -66,3 +86,4 @@ jobs:
           name: KianCall-iOS-Receiver-unsigned
           path: ${{ runner.temp }}/kiancall-ipa/
           if-no-files-found: error
+          retention-days: 7
