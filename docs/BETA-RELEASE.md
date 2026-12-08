@@ -1,0 +1,2 @@
+# Beta distribution
+The Publish KianCall beta workflow builds and tests all three projects from one main commit, verifies the generated checksums, then publishes v0.1.0-beta.1 as a GitHub prerelease. It refuses to overwrite existing releases. Android APKs are debug-signed and intended for evaluation; CI debug keys may differ between runs. iOS IPA is unsigned and cannot be installed normally without Apple signing. TestFlight remains a separate manual workflow. Do not treat passing CI as a physical-device validation.

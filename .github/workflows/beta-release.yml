@@ -1,0 +1,185 @@
+name: Publish KianCall beta
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/beta-release.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: kiancall-beta-release
+  cancel-in-progress: false
+env:
+  MAVEN_CENTRAL_MIRROR: https://maven-central.storage-download.googleapis.com/maven2/
+jobs:
+  sender:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Select JDK 21
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+      - name: Cache Gradle dependencies
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          cache-provider: basic
+      - name: Prepare Android SDK 36
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+          log-accepted-android-sdk-licenses: false
+      - name: Assemble and test Sender
+        working-directory: android
+        run: bash ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
+      - name: Package Sender
+        run: |
+          mkdir -p "$RUNNER_TEMP/kiancall-sender"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/kiancall-sender/KianCall-Sender-debug.apk"
+          cd "$RUNNER_TEMP/kiancall-sender"
+          sha256sum KianCall-Sender-debug.apk > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: KianCall-Android-Sender-debug
+          path: ${{ runner.temp }}/kiancall-sender/
+          if-no-files-found: error
+          retention-days: 7
+  legacy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Select JDK 21
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+      - name: Cache Gradle dependencies
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          cache-provider: basic
+      - name: Prepare Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+          log-accepted-android-sdk-licenses: false
+      - name: Build and verify Legacy
+        working-directory: android
+        run: bash ./gradlew --no-daemon :legacy:assembleDebug :legacy:testDebugUnitTest
+      - name: Verify APK manifest and package
+        run: |
+          apk=legacy/build/outputs/apk/debug/legacy-debug.apk
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          "$aapt" dump badging "$apk" > "$RUNNER_TEMP/legacy-badging.txt"
+          grep -F "sdkVersion:'23'" "$RUNNER_TEMP/legacy-badging.txt"
+          grep -F "package: name='com.kiancall.sender.legacy'" "$RUNNER_TEMP/legacy-badging.txt"
+          if "$aapt" dump permissions "$apk" | grep -q 'android.permission.INTERNET'; then exit 1; fi
+          mkdir -p "$RUNNER_TEMP/kiancall-legacy"
+          cp "$apk" "$RUNNER_TEMP/kiancall-legacy/KianCall-Sender-Legacy-debug.apk"
+          cd "$RUNNER_TEMP/kiancall-legacy"
+          sha256sum KianCall-Sender-Legacy-debug.apk > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: KianCall-Android-Sender-Legacy-debug
+          path: ${{ runner.temp }}/kiancall-legacy/
+          if-no-files-found: error
+          retention-days: 7
+  receiver:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify Swift relay protocol
+        run: |
+          xcrun --sdk macosx swiftc ios/ezcall/RelayWire.swift ios/ezcall/LocalData.swift ios/ezcall/SmsWorkflow.swift ios/ezcall/RelayPasscode.swift ios/Checks/WireCheck.swift -o "$RUNNER_TEMP/kian-wire"
+          "$RUNNER_TEMP/kian-wire" tests/protocol-v1.json tests/protocol-scenario.json
+      - name: Verify playback buffering
+        run: |
+          xcrun --sdk macosx swiftc ios/ezcall/RelayWire.swift ios/ezcall/CallAudio.swift ios/Checks/AudioJitterCheck.swift -o "$RUNNER_TEMP/kian-audio"
+          "$RUNNER_TEMP/kian-audio"
+      - name: Verify contacts and CallKit routing
+        run: |
+          xcrun --sdk macosx swiftc ios/ezcall/ContactRules.swift tests/contact-rules.swift -o "$RUNNER_TEMP/kian-contacts"
+          "$RUNNER_TEMP/kian-contacts"
+          xcrun swift ios/Checks/CallRoutingCheck.swift
+      - name: Compile physical iPhone candidate
+        run: |
+          xcodebuild -version
+          xcodebuild -project ios/ezcall.xcodeproj -scheme ezcall -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/kianBuild" \
+            CODE_SIGNING_ALLOWED=NO build
+      - name: Package unsigned IPA
+        run: |
+          app="$RUNNER_TEMP/kianBuild/Build/Products/Release-iphoneos/ezcall.app"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.kiancall.receiver
+          test "$(plutil -extract MinimumOSVersion raw "$app/Info.plist")" = 16.0
+          test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = KianCall
+          xcrun lipo "$app/ezcall" -verify_arch arm64
+          for suffix in widgets autofill; do
+            case "$suffix" in
+              widgets) extension=ezcallWidgets ;;
+              autofill) extension=ezcallAutoFill ;;
+            esac
+            test "$(plutil -extract CFBundleIdentifier raw "$app/PlugIns/$extension.appex/Info.plist")" = "com.kiancall.receiver.$suffix"
+          done
+          staging="$(mktemp -d)"
+          mkdir "$staging/Payload" "$RUNNER_TEMP/kiancall-ipa"
+          ditto "$app" "$staging/Payload/ezcall.app"
+          cd "$RUNNER_TEMP/kiancall-ipa"
+          ditto -c -k --norsrc --keepParent "$staging/Payload" KianCall-Receiver-unsigned.ipa
+          unzip -tqq KianCall-Receiver-unsigned.ipa
+          shasum -a 256 KianCall-Receiver-unsigned.ipa > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: KianCall-iOS-Receiver-unsigned
+          path: ${{ runner.temp }}/kiancall-ipa/
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: [sender, legacy, receiver]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts from this exact run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for name in KianCall-Android-Sender-debug KianCall-Android-Sender-Legacy-debug KianCall-iOS-Receiver-unsigned; do
+            gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$name" --dir "$RUNNER_TEMP/release/$name"
+            (cd "$RUNNER_TEMP/release/$name" && sha256sum -c SHA256SUMS)
+          done
+      - name: Publish immutable beta assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v0.1.0-beta.1
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace assets. Use a new version for updates."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/dist"
+          cp "$RUNNER_TEMP/release/KianCall-Android-Sender-debug/KianCall-Sender-debug.apk" "$RUNNER_TEMP/dist/KianCall-Sender-debug.apk"
+          cp "$RUNNER_TEMP/release/KianCall-Android-Sender-Legacy-debug/KianCall-Sender-Legacy-debug.apk" "$RUNNER_TEMP/dist/KianCall-Sender-Legacy-debug.apk"
+          cp "$RUNNER_TEMP/release/KianCall-iOS-Receiver-unsigned/KianCall-Receiver-unsigned.ipa" "$RUNNER_TEMP/dist/KianCall-Receiver-unsigned.ipa"
+          cd "$RUNNER_TEMP/dist"
+          sha256sum *.apk *.ipa > SHA256SUMS
+          cat > RELEASE-NOTES.md <<EOF
+          Experimental beta built from $GITHUB_SHA.
+          - Sender debug APK: Android 8+.
+          - Legacy debug APK: Android 6/7; handset audio only; manual hotspot.
+          - Receiver unsigned IPA: requires Apple signing; NOT directly installable.
+          - Both APKs use temporary CI debug signing. Future builds may require uninstalling the previous APK (which removes app data).
+          - Device testing, two-way audio/network compatibility and security review are not complete.
+          - Test only with owner-controlled devices. See docs/DEVICE-ACCEPTANCE.md.
+          EOF
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "KianCall v0.1.0 Beta 1" --prerelease --notes-file RELEASE-NOTES.md *.apk *.ipa SHA256SUMS
