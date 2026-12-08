@@ -1,0 +1,36 @@
+name: KianCall Android candidate
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Materialize reviewed candidate
+        run: python3 tools/prepare.py
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Assemble and test
+        working-directory: build/kian/android
+        run: ./gradlew --no-daemon :app:assembleDebug :receiver:assembleDebug :app:testDebugUnitTest :receiver:testDebugUnitTest
+      - name: Upload debug APKs (not approved for distribution)
+        uses: actions/upload-artifact@v4
+        with:
+          name: kiancall-unverified-debug
+          path: |
+            build/kian/android/app/build/outputs/apk/debug/*.apk
+            build/kian/android/receiver/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
