@@ -77,6 +77,17 @@ class LegacyActivity : Activity() {
         root.addView(TextView(this).apply {
             text = "Internet: enable mobile data and the system hotspot on Android, then join its Wi-Fi on iPhone. Bluetooth stays connected for relay commands. Automatic hotspot switching is not supported on this version."
         })
+        root.addView(Button(this).apply {
+            text = "Enable full call control (default phone app)"
+            setOnClickListener {
+                val telecom = getSystemService(TELECOM_SERVICE) as android.telecom.TelecomManager
+                if (telecom.defaultDialerPackage == packageName) {
+                    Toast.makeText(this@LegacyActivity, "KianCall is already the default phone app.", Toast.LENGTH_SHORT).show()
+                } else runCatching { startActivity(Intent(android.telecom.TelecomManager.ACTION_CHANGE_DEFAULT_DIALER)
+                    .putExtra(android.telecom.TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME, packageName)) }
+                    .onFailure { Toast.makeText(this@LegacyActivity, "Default phone selection unavailable.", Toast.LENGTH_LONG).show() }
+            }
+        })
         status = TextView(this)
         root.addView(status)
         qr = ImageView(this).apply { adjustViewBounds = true; contentDescription = "Temporary private pairing QR" }

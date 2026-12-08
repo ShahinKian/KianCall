@@ -25,7 +25,7 @@ import java.util.UUID
 
 /**
  * Single-receiver, temporary, foreground-only consent session. No Internet,
- * privileged APIs, contacts, answer/end control or call audio. A stopped
+ * privileged APIs, contacts or relayed call audio. A stopped
  * process forgets the pairing; the iPhone must forget it before enrolling again.
  */
 class LegacyRelayService : Service() {
@@ -38,6 +38,9 @@ class LegacyRelayService : Service() {
         private const val HANDSHAKE_MS = 16_000L
         private const val QUEUE_LIMIT = 128 * 1024
         private var live: LegacyRelayService? = null
+        internal fun nativeChanged() {
+            live?.let { service -> runCatching { service.refreshNative() }.onFailure { service.dropPeer() } }
+        }
         internal fun smsReceipt(token: String, part: Int, result: Int) {
             live?.receiveSmsReceipt(token, part, result)
         }
@@ -75,10 +78,12 @@ class LegacyRelayService : Service() {
     private var dialId: String? = null
     private var lastDialAt = -30_000L
     private var lastStatus: String? = null
+    private var nativeCall: android.telecom.Call? = null
+    private var nativeControl = false
     private val statusTick = object : Runnable {
         override fun run() {
             if (closing) return
-            if (authenticated) runCatching { publishStatus() }.onFailure { dropPeer() }
+            if (authenticated) runCatching { refreshNative(); publishStatus() }.onFailure { dropPeer() }
             main.postDelayed(this, 15_000L)
         }
     }
@@ -245,6 +250,7 @@ class LegacyRelayService : Service() {
             main.removeCallbacks(handshakeExpiry)
             snapshot = Snapshot(true, "Authenticated iPhone connected")
             send(JSONObject().put("type", "ready"))
+            refreshNative()
             sendCapabilities()
             if (callId != null && callState.isNotEmpty()) callEvent(callState)
             publishStatus(force = true)
@@ -263,7 +269,10 @@ class LegacyRelayService : Service() {
             "sms_send" -> if (validId(id)) sendSms(id, message)
             "sms_status" -> if (validId(id)) sendSmsStatus(id)
             "call_dial" -> if (validId(id)) dial(id, message)
-            "call_answer", "call_end" -> if (validId(id)) callError(id, "Use Android handset for this call.")
+            "call_answer", "call_end" -> {
+                val target = message.optString("call").ifEmpty { id }
+                if (validId(target)) controlNative(target, message.optString("type") == "call_answer")
+            }
             "network_set" -> if (validId(id)) send(JSONObject().put("type", "network_result").put("id", id).put("ok", false))
         }
     }
@@ -277,9 +286,45 @@ class LegacyRelayService : Service() {
         if (force || signature != lastStatus) { send(packet); lastStatus = signature }
     }
     private fun validId(id: String) = id.length == 36 && runCatching { UUID.fromString(id).toString().equals(id, true) }.getOrDefault(false)
+    private fun canControl() = callsAllowed && permitted(Manifest.permission.READ_PHONE_STATE) && LegacyInCallService.roleHeld(this)
+    private fun refreshNative() {
+        val enabled = canControl()
+        if (nativeControl != enabled) {
+            nativeControl = enabled
+            if (authenticated) sendCapabilities()
+        }
+        if (!enabled) { nativeCall = null; return }
+        val calls = LegacyInCallService.entries.keys.filter { LegacyInCallService.shareable(this, it) && LegacyInCallService.state(it) != null }
+        val next = nativeCall?.takeIf { it in calls } ?: calls.singleOrNull()
+        if (next !== nativeCall && callId != null) {
+            if (authenticated) callEvent("ended")
+            callId = null; callState = ""; callAddress = ""
+        }
+        nativeCall = next
+        if (next == null) return
+        val state = LegacyInCallService.state(next) ?: return
+        if (callId == null) {
+            val number = next.details.handle?.schemeSpecificPart.orEmpty()
+            val match = dialId != null && state != "ringing" && PhoneNumberUtils.compare(number, callAddress)
+            callId = if (match) dialId else LegacyInCallService.entries[next]
+            if (match) { dialId = null; main.removeCallbacks(dialExpiry) }
+            callAddress = if (match) number else ""
+            callDate = System.currentTimeMillis()
+        }
+        if (callId != null && callState != state) callEvent(state)
+    }
+    private fun controlNative(id: String, answer: Boolean) {
+        val call = nativeCall
+        if (!canControl() || id != callId || call == null || !LegacyInCallService.shareable(this, call) ||
+            (answer && call.state != android.telecom.Call.STATE_RINGING) || LegacyInCallService.state(call) == null) {
+            callError(id, "Call control unavailable. Use Android handset."); return
+        }
+        if (runCatching { if (answer) LegacyInCallService.answer(call) else LegacyInCallService.end(call) }.isFailure)
+            callError(id, "Android could not control call.")
+    }
     private fun sendCapabilities() {
-        send(JSONObject().put("type", "capabilities").put("control", false).put("dial", callsAllowed && permitted(Manifest.permission.CALL_PHONE))
-            .put("end_call", false).put("audio", "none").put("texts", smsAllowed && permitted(Manifest.permission.RECEIVE_SMS))
+        send(JSONObject().put("type", "capabilities").put("control", canControl()).put("dial", callsAllowed && permitted(Manifest.permission.CALL_PHONE))
+            .put("end_call", canControl()).put("audio", "none").put("texts", smsAllowed && permitted(Manifest.permission.RECEIVE_SMS))
             .put("contacts", false).put("send_sms", smsAllowed && permitted(Manifest.permission.SEND_SMS))
             .put("sms_status", true).put("call_history", false).put("active_call_id", callId.orEmpty()))
     }
@@ -345,6 +390,7 @@ class LegacyRelayService : Service() {
                         if (authenticated) send(JSONObject(row.toString()).put("type", "sms"))
                     }
                     TelephonyManager.ACTION_PHONE_STATE_CHANGED -> if (callsAllowed && permitted(Manifest.permission.READ_PHONE_STATE)) {
+                        if (canControl()) { refreshNative(); return@runCatching }
                         val state = intent.getStringExtra(TelephonyManager.EXTRA_STATE)
                         if (state == TelephonyManager.EXTRA_STATE_RINGING && callId == null) {
                             val pending = dialId
@@ -376,7 +422,7 @@ class LegacyRelayService : Service() {
     private fun callEvent(state: String) {
         callState = state
         if (authenticated) send(JSONObject().put("type", "call").put("id", checkNotNull(callId))
-            .put("address", callAddress).put("date", callDate).put("state", state).put("call_control", false))
+            .put("address", callAddress).put("date", callDate).put("state", state).put("call_control", canControl() && nativeCall != null))
     }
     private fun callError(id: String, message: String) =
         send(JSONObject().put("type", "call_error").put("id", id).put("message", message))
