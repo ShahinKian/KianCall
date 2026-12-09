@@ -160,8 +160,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         val manager = audio ?: return LegacyProbeResult.UNAVAILABLE
         if (manager.mode != AudioManager.MODE_IN_CALL) return LegacyProbeResult.NO_CALL
         return try {
-            val rate = ExperimentalDirectPolicy.probeRate(Build.VERSION.SDK_INT, AudioBridge.SAMPLE_RATE)
-            LegacyTelephonyAudio.open(manager, Build.VERSION.SDK_INT, rate).use { }
+            LegacyTelephonyAudio.openCompatible(manager, Build.VERSION.SDK_INT).use { }
             LegacyProbeResult.ROUTE_CANDIDATE
         } catch (_: SecurityException) {
             LegacyProbeResult.PERMISSION_DENIED
@@ -267,10 +266,11 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                 val manager = checkNotNull(audio)
                 check(manager.mode == AudioManager.MODE_IN_CALL)
                 stage = Stage.DOWNLINK_OPEN
-                LegacyTelephonyAudio.open(manager, Build.VERSION.SDK_INT, AudioBridge.SAMPLE_RATE).use { backend ->
+                LegacyTelephonyAudio.openCompatible(manager, Build.VERSION.SDK_INT).use { backend ->
                     val (rx, tx) = backend.detach()
                     record = rx
                     track = tx
+                    log("Direct modem format: ${rx.sampleRate} Hz")
                 }
                 // Do not play any receiver PCM until its normal readiness acknowledgement.
                 track?.pause()
@@ -348,7 +348,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                 val sink = checkNotNull(track) { "Couldn't open telephony uplink in ${modeName(mode)} mode" }
                 stage = Stage.ACTIVATE
                 sink.play()
-                val silence = ByteArray(AudioBridge.FRAME_BYTES * 2)
+                val silence = ByteArray(if (direct) sink.sampleRate / 25 * 2 else AudioBridge.FRAME_BYTES * 2)
                 val primed = sink.write(silence, 0, silence.size, AudioTrack.WRITE_NON_BLOCKING)
                 if (primed < 0) writeError = primed
                 check(primed >= 0) { "Uplink priming failed: $primed" }
@@ -499,13 +499,16 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         }
 
         private fun capture(input: AudioRecord) {
-            val frame = ByteArray(if (fastCapture) LanPcm.FRAME_BYTES else AudioBridge.FRAME_BYTES)
+            val transportBytes = if (fastCapture) LanPcm.FRAME_BYTES else AudioBridge.FRAME_BYTES
+            val frame = ByteArray(if (direct) transportBytes * input.sampleRate / AudioBridge.SAMPLE_RATE else transportBytes)
+            val converter = if (direct) DirectPcmResampler(input.sampleRate, AudioBridge.SAMPLE_RATE) else null
+            var convertedReadiness = 0
             val captureClock = PcmCaptureClock()
             var checkCaptureAt = 0L
             val captureSilence = CaptureSilence()
             var lastTrialMode: Int? = null
             var echoLogged = false
-            val frameMs = frame.size * 500L / AudioBridge.SAMPLE_RATE
+            val frameMs = transportBytes * 500L / AudioBridge.SAMPLE_RATE
             val stats = AudioStats("Far-end audio", "captured", frameMs)
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
             try {
@@ -524,6 +527,8 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                     lastDownlinkAt = SystemClock.elapsedRealtime()
                     val activeReadiness = readiness
                     if (!running || activeReadiness == 0) {
+                        converter?.reset()
+                        convertedReadiness = 0
                         captureSilence.reset()
                         stats.flush()
                         continue
@@ -545,6 +550,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                         }
                     }
                     if (readiness == activeReadiness && captureClock.isStale(capturedAt, now)) {
+                        converter?.reset()
                         if (captureClock.isStalled(now)) {
                             mediaFailed(Stage.CAPTURE_STALLED, "Android could not keep telephony capture current.",
                                 IOException("Downlink capture delivered stale audio"), routeFailed = false,
@@ -553,14 +559,20 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                         continue
                     }
                     if (readiness == activeReadiness) {
-                        if (echoFilter?.suppress(uplinkGeneration, frame) == true && !echoLogged) {
+                        if (convertedReadiness != activeReadiness) {
+                            converter?.reset()
+                            convertedReadiness = activeReadiness
+                        }
+                        val transportFrame = converter?.convert(frame) ?: frame
+                        check(transportFrame.size == transportBytes)
+                        if (echoFilter?.suppress(uplinkGeneration, transportFrame) == true && !echoLogged) {
                             echoLogged = true
                             log("Normal call: suppressed injected audio in the downlink")
                         }
                         if (direct) check(probeMode() == AudioBridge.MODE_IN_CALL &&
                             LegacyTelephonyRoute.safe(input.routedDevice?.type, track?.routedDevice?.type, AudioDeviceInfo.TYPE_TELEPHONY)) { "Direct modem capture route lost" }
-                        stats.add(frame)
-                        send(AudioBridge.PCM, AudioBridge.tagged(activeReadiness, frame))
+                        stats.add(transportFrame)
+                        if (readiness == activeReadiness) send(AudioBridge.PCM, AudioBridge.tagged(activeReadiness, transportFrame))
                         downlinkMs.addAndGet(frameMs.toInt())
                     }
                 }
@@ -577,6 +589,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             var tone: ByteArray? = null
             var toneOffset = 0
             var firstFrame = true
+            val converter = if (direct) DirectPcmResampler(AudioBridge.SAMPLE_RATE, checkNotNull(track).sampleRate) else null
             val stats = AudioStats("Receiver audio", "received") {
                 ", PCM expired=${voice.expiredFrames}, overflow in stream=${uplinkOverflow.get()}, " +
                     "track underruns=${runCatching { track?.underrunCount }.getOrNull()}"
@@ -594,6 +607,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                         stats.flush()
                         generation = uplinkGeneration
                         voice = AudioBridge.UplinkPcm(extraUplinkFrames)
+                        converter?.reset()
                         tone = null
                         firstFrame = true
                     }
@@ -628,13 +642,14 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                     }
                     check?.injected(SystemClock.elapsedRealtime(), UplinkCheck.rms(pcm))
                     echoFilter?.remember(generation, pcm)
+                    val modemPcm = converter?.convert(pcm) ?: pcm
                     var offset = 0
                     var writeProgressAt = SystemClock.elapsedRealtime()
-                    while (running && receiverReady && generation == uplinkGeneration && offset < pcm.size) {
+                    while (running && receiverReady && generation == uplinkGeneration && offset < modemPcm.size) {
                         checkTelephonyOutput(sink)
                         if (direct) check(probeMode() == AudioBridge.MODE_IN_CALL &&
                             LegacyTelephonyRoute.safe(record?.routedDevice?.type, sink.routedDevice?.type, AudioDeviceInfo.TYPE_TELEPHONY)) { "Direct modem playback route lost" }
-                        val written = sink.write(pcm, offset, pcm.size - offset, AudioTrack.WRITE_NON_BLOCKING)
+                        val written = sink.write(modemPcm, offset, modemPcm.size - offset, AudioTrack.WRITE_NON_BLOCKING)
                         if (!receiverReady || generation != uplinkGeneration) break
                         if (written < 0) {
                             writeError = written

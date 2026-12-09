@@ -23,7 +23,7 @@ internal class PcmCaptureClock {
                 capturedAt = timestamp.nanoTime
             }
         }
-        return frameEndNanos(framesRead, position, capturedAt, now) / 1_000_000L
+        return frameEndNanos(framesRead, position, capturedAt, now, record.sampleRate) / 1_000_000L
     }
 
     fun isStale(capturedAt: Long, now: Long): Boolean {
@@ -37,9 +37,10 @@ internal class PcmCaptureClock {
     companion object {
         const val MAX_DELAY_MS = 160L
 
-        fun frameEndNanos(read: Long, position: Long, captured: Long, now: Long): Long {
+        fun frameEndNanos(read: Long, position: Long, captured: Long, now: Long, sampleRate: Int = Opus.SAMPLE_RATE): Long {
+            require(sampleRate > 0)
             if (captured <= 0 || captured > now || now - captured > 1_000_000_000L) return now
-            val end = captured + (read - position) * 1_000_000_000L / Opus.SAMPLE_RATE
+            val end = captured + (read - position) * 1_000_000_000L / sampleRate
             return if (end > 0) minOf(end, now) else now
         }
     }

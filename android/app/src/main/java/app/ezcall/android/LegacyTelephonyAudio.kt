@@ -68,6 +68,27 @@ internal class LegacyTelephonyAudio private constructor(
     }
 
     companion object {
+        fun openCompatible(manager: AudioManager, sdk: Int): LegacyTelephonyAudio {
+            for (rate in ExperimentalDirectPolicy.candidateRates(sdk)) {
+                check(manager.mode == AudioManager.MODE_IN_CALL)
+                try {
+                    return open(manager, sdk, rate)
+                } catch (denied: SecurityException) {
+                    throw denied
+                } catch (interrupted: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw interrupted
+                } catch (_: IllegalArgumentException) {
+                    // Unsupported format; try the next rate.
+                } catch (_: IllegalStateException) {
+                    // open() has released both streams before a retry.
+                } catch (_: UnsupportedOperationException) {
+                    // Vendor does not implement this format.
+                }
+            }
+            error("No compatible modem sample rate")
+        }
+
         /**
          * Opens only explicitly exposed modem endpoints; silence is the only
          * playback during the probe. No external audio is accepted until both
@@ -105,6 +126,7 @@ internal class LegacyTelephonyAudio private constructor(
                     .setBufferSizeInBytes(maxOf(playbackBytes, sampleRate / 5)).build()
                 track = output
                 check(output.state == AudioTrack.STATE_INITIALIZED && output.setPreferredDevice(tx))
+                check(input.sampleRate == sampleRate && output.sampleRate == sampleRate)
                 input.startRecording()
                 output.play()
                 val silence = ByteArray(sampleRate / 50 * 2)
