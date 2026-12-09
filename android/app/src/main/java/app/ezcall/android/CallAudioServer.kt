@@ -104,6 +104,11 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                         if (digit != null && digit in AudioBridge.DTMF_DIGITS) owner?.queueDtmf(digit)
                     }
                     AudioBridge.DIAGNOSE -> AudioBridge.write(output, AudioBridge.DIAGNOSTICS, diagnostics())
+                    AudioBridge.LEGACY_ROUTE_PROBE -> {
+                        require(payload.isEmpty())
+                        val result = synchronized(this) { probeLegacyRoute() }
+                        AudioBridge.write(output, AudioBridge.LEGACY_ROUTE_PROBE, byteArrayOf(result.wire.toByte()))
+                    }
                     AudioBridge.CALL_PROGRESS -> {
                         require(payload.isEmpty())
                         val progress = CellularCallProgress.read()
@@ -141,6 +146,23 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                 }
             }
             clients.decrementAndGet()
+        }
+    }
+
+    // Called only on an authenticated local helper connection, under the media lock.
+    // No PCM is read, stored, or returned, and no speech is injected.
+    private fun probeLegacyRoute(): LegacyProbeResult {
+        if (Build.VERSION.SDK_INT !in 26..32) return LegacyProbeResult.UNSUPPORTED
+        if (media != null) return LegacyProbeResult.BUSY
+        val manager = audio ?: return LegacyProbeResult.UNAVAILABLE
+        if (manager.mode != AudioManager.MODE_IN_CALL) return LegacyProbeResult.NO_CALL
+        return try {
+            LegacyTelephonyAudio.open(manager, Build.VERSION.SDK_INT, 16000).use { }
+            LegacyProbeResult.ROUTE_CANDIDATE
+        } catch (_: SecurityException) {
+            LegacyProbeResult.PERMISSION_DENIED
+        } catch (_: Exception) {
+            LegacyProbeResult.UNAVAILABLE
         }
     }
 

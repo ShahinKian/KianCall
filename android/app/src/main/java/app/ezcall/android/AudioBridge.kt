@@ -14,7 +14,7 @@ import kotlin.math.sin
 // Loopback protocol between the relay and the call audio component that runs as the shell user.
 // Both sides prove the shared token before any audio flows. Messages are type, 16-bit length, payload.
 internal object AudioBridge {
-    const val VERSION = 46
+    const val VERSION = 47
     const val HANDSET_ISOLATION_FAILED = "Android couldn't keep audio off the sending phone."
     const val SAMPLE_RATE = Opus.SAMPLE_RATE
     const val FRAME_SAMPLES = Opus.FRAME_SAMPLES
@@ -50,6 +50,7 @@ internal object AudioBridge {
     const val NETWORK = 0x52
     const val CALL_PROGRESS = 0x53
     const val RADIO = 0x54
+    const val LEGACY_ROUTE_PROBE = 0x55
 
     // SERVER_HELLO capability bits.
     const val CAN_INJECT = 1

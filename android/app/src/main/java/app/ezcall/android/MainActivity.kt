@@ -1841,8 +1841,14 @@ class MainActivity : AppCompatActivity() {
             rows.add(settingsRow(R.drawable.ic_devices, getString(R.string.s_ui_usb_method),
                 getString(R.string.s_audio_usb_detail), enabled = !display.busy, action = ::setupUsbAudio))
             panel.addView(settingsGroup(*rows.toTypedArray()), space(top = if (panel.childCount == 0) 0 else 12))
-            if (!networkSetup) panel.addView(textButton(getString(R.string.kian_pstn_probe), ::showPstnProbe)
-                .apply { isEnabled = !display.busy }, space(top = 8))
+            if (!networkSetup) {
+                panel.addView(textButton(getString(R.string.kian_pstn_probe), ::showPstnProbe)
+                    .apply { isEnabled = !display.busy }, space(top = 8))
+                if (Build.VERSION.SDK_INT in 26..32) {
+                    panel.addView(textButton(getString(R.string.kian_legacy_probe), ::confirmLegacyProbe)
+                        .apply { isEnabled = !display.busy }, space(top = 8))
+                }
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && display.canStart) {
                 panel.addView(textButton(getString(R.string.s_pair_wireless), ::showWirelessInstructions)
                     .apply { isEnabled = !display.busy }, space())
@@ -2214,6 +2220,39 @@ class MainActivity : AppCompatActivity() {
                 usePort(port)
             }
         }
+    }
+
+    private fun confirmLegacyProbe() {
+        if (audioBusy) return
+        ModalSheetBuilder(this).setTitle(R.string.kian_legacy_probe)
+            .setMessage(R.string.kian_legacy_probe_warning)
+            .setNegativeButton(R.string.ez_cancel, null)
+            .setPositiveButton(R.string.ez_continue) { _, _ ->
+                if (audioBusy) return@setPositiveButton
+                audioBusy = true
+                renderAudio()
+                val context = applicationContext
+                Thread {
+                    val result = runCatching { CallAudio.Setup.probeLegacyRoute(context) }
+                        .getOrDefault(LegacyProbeResult.UNAVAILABLE)
+                    runOnUiThread {
+                        audioBusy = false
+                        if (isDestroyed || isFinishing) return@runOnUiThread
+                        renderAudio()
+                        val message = when (result) {
+                            LegacyProbeResult.ROUTE_CANDIDATE -> R.string.kian_legacy_candidate
+                            LegacyProbeResult.NO_CALL -> R.string.kian_legacy_no_call
+                            LegacyProbeResult.PERMISSION_DENIED -> R.string.kian_legacy_denied
+                            LegacyProbeResult.HELPER_REQUIRED -> R.string.kian_pstn_helper
+                            LegacyProbeResult.BUSY -> R.string.kian_legacy_busy
+                            LegacyProbeResult.UNSUPPORTED -> R.string.kian_pstn_old
+                            LegacyProbeResult.UNAVAILABLE -> R.string.kian_legacy_unavailable
+                        }
+                        ModalSheetBuilder(this).setTitle(R.string.kian_legacy_probe)
+                            .setMessage(message).setPositiveButton(R.string.s_ok, null).show()
+                    }
+                }.start()
+            }.show()
     }
 
     private fun showPstnProbe() {

@@ -6,4 +6,11 @@
     <string name="kian_pstn_device">دستگاه پشتیبانی از انتقال صوت سیم‌کارت را گزارش نمی‌کند.</string>
     <string name="kian_pstn_candidate">مسیر صوتی کاندیدای آزمایش است. تماس واقعی برای تأیید هر دو جهت لازم است.</string>
     <string name="kian_pstn_helper">ابتدا ابزار مجاز صوتی را با USB، Shizuku یا Root راه‌اندازی کنید.</string>
+    <string name="kian_legacy_probe">آزمایش مسیر صوتی مودم (آزمایشی)</string>
+    <string name="kian_legacy_probe_warning">فقط در تماس آزمایشی غیراضطراری و با رضایت مخاطب اجرا کنید. ممکن است صدا موقتاً قطع شود. آزمون فقط سکوت پخش می‌کند، صدای تماس را نمی‌خواند یا ذخیره نمی‌کند و هر دو مسیر را می‌بندد. انتقال صدا به آیفون فعال نمی‌شود.</string>
+    <string name="kian_legacy_candidate">هر دو مسیر مودم در ۱۶ کیلوهرتز فعال گزارش شدند. انتقال واقعی گفتار در دو جهت هنوز تأیید نشده است.</string>
+    <string name="kian_legacy_no_call">ابتدا یک تماس آزمایشی با رضایت مخاطب در اندروید برقرار کنید.</string>
+    <string name="kian_legacy_denied">ابزار صوتی مجوز لازم را ندارد.</string>
+    <string name="kian_legacy_busy">پیش از آزمون، انتقال صوت فعال را متوقف کنید.</string>
+    <string name="kian_legacy_unavailable">مسیر مودم تأیید نشد. از صدای گوشی اندروید استفاده کنید؛ تلاش مجدد خودکار انجام نمی‌شود.</string>
 </resources>

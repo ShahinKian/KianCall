@@ -612,6 +612,22 @@ internal class CallAudio(private val context: Context, private val events: Event
             }
         }
 
+        /** Explicit local UI request; never forwarded from a paired receiver. */
+        fun probeLegacyRoute(context: Context): LegacyProbeResult {
+            if (Build.VERSION.SDK_INT !in 26..32) return LegacyProbeResult.UNSUPPORTED
+            val current = open(context) ?: return LegacyProbeResult.HELPER_REQUIRED
+            return current.socket.use { socket ->
+                runCatching {
+                    socket.soTimeout = 5_000
+                    AudioBridge.write(current.output, AudioBridge.LEGACY_ROUTE_PROBE)
+                    val (kind, data) = AudioBridge.read(current.input)
+                    if (kind == AudioBridge.LEGACY_ROUTE_PROBE)
+                        LegacyProbeResult.fromWire(data)
+                    else LegacyProbeResult.UNAVAILABLE
+                }.getOrDefault(LegacyProbeResult.UNAVAILABLE)
+            }
+        }
+
         fun awaitCellularAnswer(context: Context): Boolean {
             try {
                 var opened: Link? = null

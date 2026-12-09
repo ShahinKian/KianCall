@@ -14,3 +14,6 @@ Research references (reported results, not KianCall verification):
 - https://github.com/sparkcyf/android-voice-sip-agent — some Android 12 devices reportedly support direct telephony with authorized helper; vendor-dependent.
 - https://github.com/OriginStackHQ/GSM2SIP — device-specific HAL/DSP paths, current APK API 31+.
 - https://github.com/UserJoo9/Trrn — external ESP32 HFP + USB path reportedly works on a tested handset; no universal guarantee, separate hardware project.
+
+## Local route probe
+On Android 8–12, restart the authorized helper (bridge protocol 47) from Audio > Setup methods. Establish a non-emergency test call with a consenting participant on the handset, then choose Experimental modem route test and confirm the warning. The helper uses only a 16 kHz silence prime, never reads PCM, never returns call data, releases both streams, and rejects an active media relay. The OS may briefly interrupt handset audio. A candidate result only indicates both routes were reported active; audible uplink and downlink still need separate device validation. The production relay and API 23–25 remain unchanged. No remote command triggers the probe.

@@ -6,4 +6,11 @@
     <string name="kian_pstn_device">The device does not report PSTN interception support.</string>
     <string name="kian_pstn_candidate">Audio route is a candidate. A real call must verify both directions.</string>
     <string name="kian_pstn_helper">Start an authorized USB, Shizuku or root helper first.</string>
+    <string name="kian_legacy_probe">Experimental modem route test</string>
+    <string name="kian_legacy_probe_warning">Use only during a non-emergency test call with a consenting participant. Audio may be briefly interrupted. The test plays silence only, does not read or save call audio, and closes both streams. No connection to iPhone audio is enabled.</string>
+    <string name="kian_legacy_candidate">Both modem endpoints reported an active route at 16 kHz. Actual speech in both directions is NOT verified.</string>
+    <string name="kian_legacy_no_call">Start a consenting test call on Android first.</string>
+    <string name="kian_legacy_denied">The helper lacks the required audio permissions.</string>
+    <string name="kian_legacy_busy">Stop the active audio relay before running this test.</string>
+    <string name="kian_legacy_unavailable">Modem route was not confirmed. Continue using handset audio; no automatic retry.</string>
 </resources>
