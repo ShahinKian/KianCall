@@ -24,6 +24,13 @@ import kotlin.concurrent.thread
 internal fun supportsPstnCallAudio(sdk: Int = Build.VERSION.SDK_INT) = sdk >= Build.VERSION_CODES.TIRAMISU
 internal fun supportsHandsetAudioIsolation(sdk: Int = Build.VERSION.SDK_INT) = sdk > Build.VERSION_CODES.TIRAMISU
 
+// Older helpers advertise CAN_INJECT without CAN_CAPTURE; retain compatibility.
+internal fun audioCapabilityStatus(flags: Int): CallAudio.Status = when {
+    flags and AudioBridge.CAN_INJECT != 0 -> CallAudio.Status.TWO_WAY
+    flags and AudioBridge.CAN_CAPTURE != 0 -> CallAudio.Status.LISTEN
+    else -> CallAudio.Status.NONE
+}
+
 /**
  * Relay side of live call audio. The privileged component captures the far end of the SIM call and injects the
  * receiving phone microphone into it. This class encodes and decodes Opus and seals each packet for the BLE audio channel.
@@ -578,8 +585,8 @@ internal class CallAudio(private val context: Context, private val events: Event
                     return null
                 }
                 socket.soTimeout = 0
-                val status = if (hello[1].toInt() and AudioBridge.CAN_INJECT != 0) Status.TWO_WAY else Status.LISTEN
                 val flags = hello[1].toInt()
+                val status = audioCapabilityStatus(flags)
                 Link(socket, input, output, status, flags and AudioBridge.CAN_CONTROL_NETWORK != 0,
                     flags and AudioBridge.CAN_CONTROL_RADIO != 0)
             } catch (_: Exception) {

@@ -55,6 +55,8 @@ internal object AudioBridge {
     const val CAN_INJECT = 1
     const val CAN_CONTROL_NETWORK = 2
     const val CAN_CONTROL_RADIO = 4
+    // Explicit capability: no capture-only fallback is implemented by this helper.
+    const val CAN_CAPTURE = 8
     // STARTED bits.
     const val DOWNLINK = 1
     const val UPLINK = 2

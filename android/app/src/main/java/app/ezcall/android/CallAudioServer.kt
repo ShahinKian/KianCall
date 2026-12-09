@@ -60,7 +60,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             if (type != AudioBridge.HELLO || hello.size != 17) return
             val client = hello.copyOfRange(1, 17)
             val server = AudioBridge.nonce()
-            val capabilities = (if (canIntercept()) AudioBridge.CAN_INJECT else 0) or
+            val capabilities = (if (canIntercept()) AudioBridge.CAN_INJECT or AudioBridge.CAN_CAPTURE else 0) or
                 AudioBridge.CAN_CONTROL_NETWORK or AudioBridge.CAN_CONTROL_RADIO
             AudioBridge.write(output, AudioBridge.SERVER_HELLO, byteArrayOf(AudioBridge.VERSION.toByte(),
                 capabilities.toByte()) + server + AudioBridge.serverProof(token, client, server))
@@ -1010,9 +1010,16 @@ class CallAudioServer private constructor(private val token: ByteArray) {
     }
 
     // Android 13 system APIs route call audio through the HAL's telephony RX and TX devices when the phone has them.
-    private fun canIntercept(): Boolean = supportsPstnCallAudio() && runCatching {
-        AudioManager::class.java.getMethod("isPstnCallAudioInterceptable").invoke(audio) == true
-    }.getOrDefault(false)
+    private fun apiProbe(): PstnAudioProbe = PstnAudioProbe(
+        sdk = Build.VERSION.SDK_INT,
+        query = runCatching { AudioManager::class.java.getMethod("isPstnCallAudioInterceptable") }.isSuccess,
+        capture = runCatching { AudioManager::class.java.getMethod("getCallDownlinkExtractionAudioRecord", AudioFormat::class.java) }.isSuccess,
+        inject = runCatching { AudioManager::class.java.getMethod("getCallUplinkInjectionAudioTrack", AudioFormat::class.java) }.isSuccess,
+        supported = runCatching { AudioManager::class.java.getMethod("isPstnCallAudioInterceptable").invoke(audio) == true }.getOrDefault(false)
+    )
+
+    // Keep the existing platform gate; discovery is read-only and does not attempt hidden routes on old devices.
+    private fun canIntercept(): Boolean = apiProbe().eligible
 
     private fun diagnostics(): ByteArray {
         val manager = audio
@@ -1040,6 +1047,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE}) soc=$soc")
             appendLine("Build: ${Build.FINGERPRINT}")
             appendLine("Interceptable: ${canIntercept()} mode=${runCatching { manager?.mode }.getOrNull()} telephony tx=$tx rx=$rx")
+            appendLine("PSTN API probe: ${apiProbe().reason}")
             appendLine("Redirect: active=${handset.isRedirected()} allowed=${synchronized(this@CallAudioServer) { media?.allowRedirect }}")
             appendLine("Last uplink check: $lastCheck")
             appendLine(AudioDiagnostics.COMPONENT_PREFIX + AudioDiagnostics.encode("identity" to identity,
