@@ -6,3 +6,11 @@ The existing helper requires the Android 13 call interception API pair. Reflecti
 For Android 8–12, authorized USB ADB, Shizuku (where supported), or root may be used for diagnostics, not as evidence that modem injection works. For Android 6–7, the independent Legacy sender currently has no privileged audio helper. Device-specific HAL or external HFP bridge research requires a specific test handset and consent; no generic APK-only two-way route is known.
 
 Record API level, model, method, eligibility reason, real downlink and real uplink results. Never include phone numbers, audio recordings or pairing tokens in public reports.
+
+## Experimental direct modem backend (API 26–32)
+The new LegacyTelephonyAudio class opens VOICE_DOWNLINK and a PCM AudioTrack with explicit modem endpoints, probes with silence, rejects unknown or non-modem actual routes, and releases both streams on failure. It is intentionally not connected to the production relay, because preferred routing cannot guarantee modem injection and a route can change between checks. No change to production behavior or Legacy API 23–25. The first target handset must be tested with owner consent and a consenting remote party; validate actual speech in both directions, routing loss, mute, hangup and cleanup before activation. Do not copy external project code or alter ALSA mixer settings generically.
+
+Research references (reported results, not KianCall verification):
+- https://github.com/sparkcyf/android-voice-sip-agent — some Android 12 devices reportedly support direct telephony with authorized helper; vendor-dependent.
+- https://github.com/OriginStackHQ/GSM2SIP — device-specific HAL/DSP paths, current APK API 31+.
+- https://github.com/UserJoo9/Trrn — external ESP32 HFP + USB path reportedly works on a tested handset; no universal guarantee, separate hardware project.
