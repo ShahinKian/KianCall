@@ -162,7 +162,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=v0.1.0-beta.1
+          tag=v0.1.0-beta.2
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; refusing to replace assets. Use a new version for updates."
             exit 1
@@ -175,11 +175,11 @@ jobs:
           sha256sum *.apk *.ipa > SHA256SUMS
           cat > RELEASE-NOTES.md <<EOF
           Experimental beta built from $GITHUB_SHA.
-          - Sender debug APK: Android 8+.
-          - Legacy debug APK: Android 6/7; handset audio only; manual hotspot.
+          - Sender debug APK: Android 8+. Includes experimental local modem route test on Android 8–12 (Audio > Setup methods). Authorized helper and consenting test call required. This test does not enable two-way audio or transfer conversation audio to iPhone.
+          - Legacy debug APK: Android 6/7; improved QR diagnostics and BLE advertising retry; handset audio only; manual hotspot.
           - Receiver unsigned IPA: requires Apple signing; NOT directly installable.
           - Both APKs use temporary CI debug signing. Future builds may require uninstalling the previous APK (which removes app data).
-          - Device testing, two-way audio/network compatibility and security review are not complete.
+          - Android 13+ two-way audio remains device-dependent. Android 6–12 two-way relay is NOT enabled. Device testing and security review remain incomplete.
           - Test only with owner-controlled devices. See docs/DEVICE-ACCEPTANCE.md.
           EOF
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "KianCall v0.1.0 Beta 1" --prerelease --notes-file RELEASE-NOTES.md *.apk *.ipa SHA256SUMS
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "KianCall v0.1.0 Beta 2" --prerelease --notes-file RELEASE-NOTES.md *.apk *.ipa SHA256SUMS
