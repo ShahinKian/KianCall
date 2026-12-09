@@ -372,13 +372,10 @@ class MainActivity : AppCompatActivity() {
             content.addView(relayStatusCard(R.drawable.ic_headset, getString(R.string.s_call_audio),
                 getString(R.string.s_audio_requires_android_13)), space(top = 16))
         }
-        content.addView(artwork(R.drawable.sender_welcome_art).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-        }, space().apply {
-            height = dp(420)
-            if (audioSupported) topMargin = -dp(50)
-            marginStart = -dp(24)
-            marginEnd = -dp(24)
+        content.addView(artwork(R.drawable.kiancall_icon).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }, space(top = 24).apply {
+            height = dp(220)
         })
         guideAction.visibility = View.VISIBLE
         guideAction.addView(actionButton(getString(R.string.s_ui_start_guide), ::openGuide).apply {
@@ -2571,7 +2568,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun brandLockup(welcome: Boolean) = row().apply {
         val size = dp(if (welcome) 52 else 48)
-        addView(artwork(if (welcome) R.drawable.sender_welcome_brand else R.drawable.sender_header_brand),
+        addView(artwork(R.drawable.kiancall_icon),
             LinearLayout.LayoutParams(size, size))
         addView(text(getString(R.string.kian_brand), R.style.TextAppearance_ezcall_SenderWordmark,
             if (welcome) Color.WHITE else color(MaterialR.attr.colorOnSurface)),

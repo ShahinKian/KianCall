@@ -1937,7 +1937,14 @@ private struct KeypadView: View {
         let ready = linked && relay.canDial && !relay.awaitingSIMStatus
         let title: LocalizedStringKey = !linked ? "KianCall: Connect Android" :
             ready ? "KianCall: Android SIM ready" : "KianCall: Calling not ready"
-        return VStack(alignment: .leading, spacing: 5) {
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "phone.arrow.up.right").font(.title2.weight(.semibold))
+                Text("KianCall").font(.title2.weight(.bold))
+                Spacer()
+                Image(systemName: linked ? "link" : "link.badge.plus")
+            }
+            .foregroundStyle(Color.teal)
             Label(title, systemImage: ready ? "checkmark.shield" : "info.circle")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(ready ? Color.teal : Color.secondary)

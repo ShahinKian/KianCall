@@ -50,4 +50,7 @@
     <string name="legacy_expired">زمان جفت‌سازی تمام شد؛ دوباره اتصال را آغاز کنید.</string>
     <string name="legacy_bluetooth_off">بلوتوث خاموش شد؛ برای جفت‌سازی مجدد اتصال را آغاز کنید.</string>
     <string name="legacy_ble_error">حالت بلوتوث موردنیاز در دسترس نیست؛ بلوتوث و سازگاری دستگاه را بررسی کنید.</string>
+    <string name="kian_device_info">اندروید %1$s — API %2$d</string>
+    <string name="kian_wrong_version">این نسخه فقط برای اندروید ۶ و ۷ است. در نسخه‌های جدیدتر، Sender معمولی را نصب کنید.</string>
+    <string name="kian_bluetooth_settings">تنظیمات بلوتوث</string>
 </resources>

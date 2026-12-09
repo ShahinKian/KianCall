@@ -1666,7 +1666,7 @@ internal class RelayService : Service() {
         when {
             current == null || current.id != id || current.state != "ringing" ->
                 sendCallError(id, "The call is no longer ringing.", receiver)
-            !controlAllowed(permission.ANSWER_PHONE_CALLS) -> sendCallError(id, "Allow call control in ezcall on Android.", receiver)
+            !controlAllowed(permission.ANSWER_PHONE_CALLS) -> sendCallError(id, "Allow call control in KianCall on Android.", receiver)
             else -> {
                 if (!acquireCall(id, receiver)) return
                 relayedCall = id
@@ -1795,7 +1795,7 @@ internal class RelayService : Service() {
             UssdMenu.resemblesCode(number) -> sendCallError(id, "Use Carrier code (USSD) in Phone Tools to send this code.", receiver)
             call != null || usingNativeCalls && nativeCalls.busy() || waiting != null ||
                 canceledNativeDial != null -> sendCallError(id, "Finish the current call on Android first.", receiver)
-            !controlAllowed(permission.CALL_PHONE) -> sendCallError(id, "Allow call control in ezcall on Android.", receiver)
+            !controlAllowed(permission.CALL_PHONE) -> sendCallError(id, "Allow call control in KianCall on Android.", receiver)
             else -> {
                 val (sim, extras) = runCatching {
                     val sender = SenderSim(this)
@@ -1818,7 +1818,15 @@ internal class RelayService : Service() {
                 val pending = Dial(id, number, SystemClock.elapsedRealtime() + DIAL_TIMEOUT_MS, sim)
                 pendingDial = pending
                 val placed = runCatching {
-                    getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", number, null), extras)
+                    val uri = Uri.fromParts("tel", number, null)
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && !usingNativeCalls) {
+                        // Older Android OEM Telecom implementations can reject placeCall from a service.
+                        // Use the documented ACTION_CALL route once, never retry an uncertain call.
+                        startActivity(Intent(Intent.ACTION_CALL, uri).putExtras(extras)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } else {
+                        getSystemService(TelecomManager::class.java).placeCall(uri, extras)
+                    }
                 }.isSuccess
                 if (!placed) {
                     pendingDial = null

@@ -131,12 +131,14 @@ class LegacyRelayService : Service() {
         try {
             val manager = getSystemService(BLUETOOTH_SERVICE) as BluetoothManager
             val adapter = manager.adapter ?: error("No Bluetooth")
-            require(adapter.isEnabled && adapter.isMultipleAdvertisementSupported)
+            if (!adapter.isEnabled) { shutdown("Bluetooth is off. Turn it on and start again."); return START_NOT_STICKY }
+            if (!adapter.isMultipleAdvertisementSupported) { shutdown("This device does not advertise BLE peripheral support."); return START_NOT_STICKY }
             advertiser = adapter.bluetoothLeAdvertiser ?: error("No BLE advertising")
             secret = ByteArray(32).also { SecureRandom().nextBytes(it) }
             pendingQr = "xcall:v1:" + Base64.encodeToString(secret, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
             enrollmentUntil = SystemClock.elapsedRealtime() + ENROLL_MS
-            gatt = manager.openGattServer(this, callbacks) ?: error("No GATT server")
+            gatt = manager.openGattServer(this, callbacks)
+            if (gatt == null) { shutdown("Could not open Bluetooth GATT server."); return START_NOT_STICKY }
             val service = BluetoothGattService(Wire.service, BluetoothGattService.SERVICE_TYPE_PRIMARY)
             val rx = BluetoothGattCharacteristic(Wire.receive, BluetoothGattCharacteristic.PROPERTY_WRITE, BluetoothGattCharacteristic.PERMISSION_WRITE)
             tx = BluetoothGattCharacteristic(Wire.transmit, BluetoothGattCharacteristic.PROPERTY_INDICATE, 0)
@@ -172,11 +174,26 @@ class LegacyRelayService : Service() {
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop / revoke", stop).build()
     }
 
+    private var compactAdvertising = false
     private val ads = object : AdvertiseCallback() {
         override fun onStartSuccess(settings: AdvertiseSettings?) {
             main.post { if (!closing) snapshot = Snapshot(true, "Scan QR on iPhone within two minutes", pendingQr) }
         }
-        override fun onStartFailure(code: Int) { main.post { shutdown("BLE advertising failed ($code).") } }
+        override fun onStartFailure(code: Int) { main.post {
+            if (!closing && code == ADVERTISE_FAILED_DATA_TOO_LARGE && !compactAdvertising) {
+                compactAdvertising = true
+                runCatching { startAdvertising() }.onFailure { shutdown("BLE advertising unavailable") }
+            } else if (!closing) shutdown("BLE advertising failed ($code).")
+        } }
+    }
+    private fun startAdvertising() {
+        val uuid = ParcelUuid(Wire.service)
+        val response = AdvertiseData.Builder().apply {
+            if (!compactAdvertising) addServiceData(uuid, "EZ".toByteArray(Charsets.US_ASCII))
+        }.build()
+        checkNotNull(advertiser).startAdvertising(
+            AdvertiseSettings.Builder().setConnectable(true).setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY).build(),
+            AdvertiseData.Builder().addServiceUuid(uuid).build(), response, ads)
     }
     private val callbacks = object : BluetoothGattServerCallback() {
         override fun onServiceAdded(status: Int, service: BluetoothGattService) {
@@ -184,11 +201,7 @@ class LegacyRelayService : Service() {
                 if (closing) return@post
                 if (status != BluetoothGatt.GATT_SUCCESS) { shutdown("Bluetooth service failed"); return@post }
                 runCatching {
-                    val uuid = ParcelUuid(Wire.service)
-                    advertiser?.startAdvertising(
-                        AdvertiseSettings.Builder().setConnectable(true).setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY).build(),
-                        AdvertiseData.Builder().addServiceUuid(uuid).build(),
-                        AdvertiseData.Builder().addServiceData(uuid, "EZ".toByteArray(Charsets.US_ASCII)).build(), ads)
+                    startAdvertising()
                 }.onFailure { shutdown("BLE advertising unavailable") }
             }
         }

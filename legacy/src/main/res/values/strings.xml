@@ -50,4 +50,7 @@
     <string name="legacy_expired">Pairing expired. Start a new relay.</string>
     <string name="legacy_bluetooth_off">Bluetooth turned off. Start a new relay to pair again.</string>
     <string name="legacy_ble_error">BLE peripheral mode is unavailable. Check Bluetooth and device support.</string>
+    <string name="kian_device_info">Android %1$s — API %2$d</string>
+    <string name="kian_wrong_version">Legacy supports Android 6 and 7 only. Install the regular Sender on newer Android.</string>
+    <string name="kian_bluetooth_settings">Bluetooth settings</string>
 </resources>

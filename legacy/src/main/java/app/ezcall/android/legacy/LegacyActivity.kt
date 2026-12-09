@@ -25,7 +25,7 @@ class LegacyActivity : Activity() {
     private lateinit var sms: CheckBox
     private lateinit var calls: CheckBox
     private lateinit var start: Button
-    private var rendered: String? = null
+    private var rendered: String? = ""
     private var renderedStatus: String? = null
     private var renderedRunning: Boolean? = null
     private val tick = object : Runnable {
@@ -77,7 +77,16 @@ class LegacyActivity : Activity() {
             val p = (20 * resources.displayMetrics.density).toInt()
             setPadding(p, p, p, p)
         }
+        root.addView(ImageView(this).apply {
+            setImageResource(R.drawable.kiancall_icon)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = getString(R.string.legacy_app_name)
+        }, LinearLayout.LayoutParams(LegacyUi.dp(this, 76), LegacyUi.dp(this, 76)))
         root.addView(LegacyUi.label(this, R.string.legacy_app_name, 27f, true))
+        root.addView(LegacyUi.label(this, R.string.kian_device_info).apply {
+            text = getString(R.string.kian_device_info, Build.VERSION.RELEASE, Build.VERSION.SDK_INT)
+        })
+        if (Build.VERSION.SDK_INT !in 23..25) root.addView(LegacyUi.label(this, R.string.kian_wrong_version, 15f, true))
         root.addView(LegacyUi.label(this, R.string.legacy_subtitle, 12f, true))
         root.addView(LegacyUi.label(this, R.string.legacy_intro))
         val connection = LegacyUi.card(this, R.string.legacy_connection)
@@ -88,7 +97,11 @@ class LegacyActivity : Activity() {
             contentDescription = getString(R.string.legacy_qr)
             visibility = android.view.View.GONE
         }
-        connection.addView(qr)
+        connection.addView(qr, LinearLayout.LayoutParams(-1, LegacyUi.dp(this, 240)))
+        connection.addView(LegacyUi.button(this, R.string.kian_bluetooth_settings) {
+            runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+                .onFailure { Toast.makeText(this, R.string.legacy_unavailable, Toast.LENGTH_LONG).show() }
+        })
         root.addView(connection)
         val sharing = LegacyUi.card(this, R.string.legacy_permissions)
         sms = CheckBox(this).apply { setText(R.string.legacy_sms); isChecked = savedInstanceState?.getBoolean("sms", true) ?: true }
