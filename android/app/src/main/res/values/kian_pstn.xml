@@ -1,0 +1,9 @@
+<resources>
+    <string name="kian_pstn_probe">SIM audio compatibility check</string>
+    <string name="kian_pstn_report">Android %1$s (API %2$d)\n%3$s</string>
+    <string name="kian_pstn_missing">The required call extraction and injection APIs are unavailable.</string>
+    <string name="kian_pstn_old">This older platform audio path has not been validated.</string>
+    <string name="kian_pstn_device">The device does not report PSTN interception support.</string>
+    <string name="kian_pstn_candidate">Audio route is a candidate. A real call must verify both directions.</string>
+    <string name="kian_pstn_helper">Start an authorized USB, Shizuku or root helper first.</string>
+</resources>

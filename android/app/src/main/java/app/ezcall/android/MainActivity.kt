@@ -1818,7 +1818,7 @@ class MainActivity : AppCompatActivity() {
         }
         run {
             val rows = mutableListOf<SettingsRow>()
-            if (offersRoot && (networkSetup || supportsPstn)) {
+            if (offersRoot) {
                 rows.add(settingsRow(R.drawable.ic_link, getString(R.string.s_audio_root_name),
                     getString(if (networkSetup) R.string.s_sender_network_setup_detail else R.string.s_audio_root_detail),
                     enabled = !display.busy) {
@@ -1841,6 +1841,8 @@ class MainActivity : AppCompatActivity() {
             rows.add(settingsRow(R.drawable.ic_devices, getString(R.string.s_ui_usb_method),
                 getString(R.string.s_audio_usb_detail), enabled = !display.busy, action = ::setupUsbAudio))
             panel.addView(settingsGroup(*rows.toTypedArray()), space(top = if (panel.childCount == 0) 0 else 12))
+            if (!networkSetup) panel.addView(textButton(getString(R.string.kian_pstn_probe), ::showPstnProbe)
+                .apply { isEnabled = !display.busy }, space(top = 8))
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && display.canStart) {
                 panel.addView(textButton(getString(R.string.s_pair_wireless), ::showWirelessInstructions)
                     .apply { isEnabled = !display.busy }, space())
@@ -2212,6 +2214,29 @@ class MainActivity : AppCompatActivity() {
                 usePort(port)
             }
         }
+    }
+
+    private fun showPstnProbe() {
+        if (audioBusy) return
+        val context = applicationContext
+        Thread {
+            val diagnostics = CallAudio.Setup.diagnostics(context)
+            val reason = diagnostics?.lineSequence()?.firstOrNull { it.startsWith("PSTN API probe: ") }
+                ?.substringAfter(": ")
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                val message = when (reason) {
+                    "api_missing" -> R.string.kian_pstn_missing
+                    "older_platform_unvalidated" -> R.string.kian_pstn_old
+                    "device_not_interceptable" -> R.string.kian_pstn_device
+                    "candidate" -> R.string.kian_pstn_candidate
+                    else -> R.string.kian_pstn_helper
+                }
+                ModalSheetBuilder(this).setTitle(R.string.kian_pstn_probe)
+                    .setMessage(getString(R.string.kian_pstn_report, Build.VERSION.RELEASE, Build.VERSION.SDK_INT, getString(message)))
+                    .setPositiveButton(R.string.s_ok, null).show()
+            }
+        }.start()
     }
 
     private fun setupShizukuAudio() {

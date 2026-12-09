@@ -399,9 +399,9 @@ internal class CallAudio(private val context: Context, private val events: Event
             Method.restore(it.getString("method", null), it.getBoolean("shizuku", false))
         }
 
-        private fun rememberMethod(context: Context, method: Method, enableAudio: Boolean) {
+        private fun rememberMethod(context: Context, method: Method, enableAudio: Boolean, status: Status) {
             prefs(context).edit().putString("method", method.name).remove("shizuku").apply {
-                if (enableAudio) putBoolean("enabled", true)
+                if (enableAudio) putBoolean("enabled", status == Status.TWO_WAY)
             }.apply()
         }
 
@@ -434,7 +434,7 @@ internal class CallAudio(private val context: Context, private val events: Event
                     if (request.claimedAt != null) {
                         open(context)?.let { link ->
                             runCatching { link.socket.close() }
-                            rememberMethod(context, Method.USB, enableAudio)
+                            rememberMethod(context, Method.USB, enableAudio, link.status)
                             return link.status
                         }
                     }
@@ -452,7 +452,7 @@ internal class CallAudio(private val context: Context, private val events: Event
                   onRootGranted: (() -> Unit)? = null): Status {
             return launch(context, connectPort, method, interactive = true, onRootGranted = onRootGranted).let {
                 it.socket.use { _ ->
-                    rememberMethod(context, method, enableAudio)
+                    rememberMethod(context, method, enableAudio, it.status)
                     it.status
                 }
             }

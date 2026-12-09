@@ -1,0 +1,9 @@
+<resources>
+    <string name="kian_pstn_probe">بررسی سازگاری صوت سیم‌کارت</string>
+    <string name="kian_pstn_report">اندروید %1$s (API %2$d)\n%3$s</string>
+    <string name="kian_pstn_missing">توابع لازم برای استخراج و تزریق صوت در این دستگاه در دسترس نیستند.</string>
+    <string name="kian_pstn_old">مسیر صوتی این نسخه قدیمی هنوز اعتبارسنجی نشده است.</string>
+    <string name="kian_pstn_device">دستگاه پشتیبانی از انتقال صوت سیم‌کارت را گزارش نمی‌کند.</string>
+    <string name="kian_pstn_candidate">مسیر صوتی کاندیدای آزمایش است. تماس واقعی برای تأیید هر دو جهت لازم است.</string>
+    <string name="kian_pstn_helper">ابتدا ابزار مجاز صوتی را با USB، Shizuku یا Root راه‌اندازی کنید.</string>
+</resources>
