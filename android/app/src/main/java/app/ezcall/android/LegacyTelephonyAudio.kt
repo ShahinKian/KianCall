@@ -50,6 +50,13 @@ internal class LegacyTelephonyAudio private constructor(
         return count
     }
 
+    /** Transfer both validated streams to the existing relay lifecycle. */
+    @Synchronized fun detach(): Pair<AudioRecord, AudioTrack> {
+        check(routed()) { "Modem route lost before handoff" }
+        closed = true
+        return input to output
+    }
+
     @Synchronized override fun close() {
         if (closed) return
         closed = true

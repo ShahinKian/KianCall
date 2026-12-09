@@ -2027,7 +2027,7 @@ internal class RelayService : Service() {
         val audio = callAudio ?: return
         if (owner.claim?.call != id || audioRetry?.callId == id) return
         clearAudioRetry()
-        if (!supportsPstnCallAudio() || !CallAudio.Setup.enabled(this) || handsetAudioCall == id) {
+        if ((!supportsPstnCallAudio() && !CallAudio.Setup.experimentalDirectEnabled()) || !CallAudio.Setup.enabled(this) || handsetAudioCall == id) {
             transport?.sendToAudio(PhoneData.packet("audio_stop", id).put("message", HANDSET_AUDIO_MESSAGE))
             return
         }
@@ -2098,7 +2098,8 @@ internal class RelayService : Service() {
         lastAudioReadiness = 0
         audioCommitted = false
         audioPublished = false
-        val plan = routePlan?.takeIf { it.callId == id } ?:
+        val plan = if (CallAudio.Setup.experimentalDirectEnabled()) CallAudioRoute(id, normal = true, canSwitch = false, canRemember = false).also { routePlan = it }
+        else routePlan?.takeIf { it.callId == id } ?:
             (fixed?.let { CallAudioRoute(id, it.normal, canSwitch = false, canRemember = false) } ?:
                 CallAudioRoute.initial(id, !supportsHandsetAudioIsolation() || CallAudio.Setup.normalCallMode(this), trial?.mode,
                     Build.MODEL, Build.VERSION.INCREMENTAL, UplinkHealth.preferredAutomaticRouteIsNormal(this))).also {
@@ -3396,6 +3397,7 @@ internal class RelayService : Service() {
     }
 
     override fun onDestroy() {
+        CallAudio.Setup.disarmExperimentalDirect()
         if (calibration.phase == CallAudioCalibration.Phase.WAITING) calibration.cancel()
         else calibration.callId?.let(calibration::fail)
         if (instance === this) instance = null

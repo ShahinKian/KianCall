@@ -13,4 +13,11 @@
     <string name="kian_legacy_denied">ابزار صوتی مجوز لازم را ندارد.</string>
     <string name="kian_legacy_busy">پیش از آزمون، انتقال صوت فعال را متوقف کنید.</string>
     <string name="kian_legacy_unavailable">مسیر مودم تأیید نشد. از صدای گوشی اندروید استفاده کنید؛ تلاش مجدد خودکار انجام نمی‌شود.</string>
+    <string name="kian_direct_title">انتقال زنده آزمایشی صوت مودم</string>
+    <string name="kian_direct_warning">مسیر ۴۸ کیلوهرتزی مودم باز شد، اما انتقال واقعی گفتار تأیید نشده است. فقط برای این نشست و با رضایت مخاطب فعال کنید. تماس فعلی را پایان دهید، سرویس اتصال را شروع کنید و از آیفون یک تماس آزمایشی جدید بگیرید. ممکن است صدای گوشی اندروید همچنان فعال باشد. برای غیرفعال‌سازی سرویس را متوقف کنید. در تماس اضطراری استفاده نکنید.</string>
+    <string name="kian_direct_arm">فعال‌سازی نشست آزمایشی</string>
+    <string name="kian_direct_armed">صوت مستقیم آزمایشی فعال است</string>
+    <string name="kian_direct_armed_detail">فقط مسیر آزمایشی؛ با رضایت مخاطب تست کنید. برای غیرفعال‌سازی سرویس را متوقف کنید.</string>
+    <string name="kian_direct_disarm">غیرفعال‌سازی آزمایش و توقف اتصال</string>
+    <string name="kian_direct_stop_first">مسیر ۴۸ کیلوهرتزی مودم شناسایی شد. برای فعال‌سازی، سرویس را متوقف و آزمون محلی را تکرار کنید.</string>
 </resources>

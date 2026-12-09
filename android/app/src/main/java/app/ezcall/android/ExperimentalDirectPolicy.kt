@@ -1,0 +1,9 @@
+package app.ezcall.android
+
+/** A successful route probe is not a verified call. Old devices are opt-in only. */
+internal object ExperimentalDirectPolicy {
+    fun supportedSdk(sdk: Int) = sdk in 30..32
+    fun probeRate(sdk: Int, transportRate: Int) = if (supportedSdk(sdk)) transportRate else 16000
+    fun offer(sdk: Int, armed: Boolean, helperSupports: Boolean) =
+        supportedSdk(sdk) && armed && helperSupports
+}

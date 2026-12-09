@@ -1704,6 +1704,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun audioTitle(): String = when {
         audioBusy -> getString(R.string.s_starting_audio)
+        CallAudio.Setup.experimentalDirectEnabled() -> getString(R.string.kian_direct_armed)
         !supportsPstnCallAudio() -> getString(R.string.s_ui_audio_unavailable)
         liveAudio() == CallAudio.Status.TWO_WAY -> getString(R.string.s_two_way)
         liveAudio() == CallAudio.Status.LISTEN -> getString(R.string.s_audio_handset_only)
@@ -1757,6 +1758,7 @@ class MainActivity : AppCompatActivity() {
             display.busy && startingRoot && !display.rootGranted -> R.string.s_audio_root_request
             display.busy && startingRoot -> R.string.s_audio_root_starting
             display.busy -> null
+            CallAudio.Setup.experimentalDirectEnabled() -> R.string.kian_direct_armed_detail
             !supportsPstn -> R.string.s_audio_unsupported_short
             twoWayAudio && !display.connected -> R.string.s_audio_receiver_needed_detail
             twoWayAudio && !display.callSharing -> R.string.s_audio_sharing_needed_detail
@@ -1791,6 +1793,14 @@ class MainActivity : AppCompatActivity() {
             val icon = if (networkSetup) R.drawable.ic_link else R.drawable.ic_headset
             panel.addView(relayStatusCard(icon, title, description?.let(::getString), accent = ready && !networkSetup,
                 busy = display.busy, error = display.error != null, action = action), space())
+        }
+        if (!networkSetup && CallAudio.Setup.experimentalDirectEnabled()) {
+            panel.addView(textButton(getString(R.string.kian_direct_disarm)) {
+                CallAudio.Setup.disarmExperimentalDirect()
+                setupAudioReady = null
+                if (RelayState.current.running) stopService(Intent(this, RelayService::class.java))
+                renderAudio()
+            }, space(top = 8))
         }
         if (!methods) {
             if (supportsPstn && (twoWayAudio || display.configured && display.method != null)) {
@@ -2248,8 +2258,22 @@ class MainActivity : AppCompatActivity() {
                             LegacyProbeResult.UNSUPPORTED -> R.string.kian_pstn_old
                             LegacyProbeResult.UNAVAILABLE -> R.string.kian_legacy_unavailable
                         }
-                        ModalSheetBuilder(this).setTitle(R.string.kian_legacy_probe)
-                            .setMessage(message).setPositiveButton(R.string.s_ok, null).show()
+                        val candidate = result == LegacyProbeResult.ROUTE_CANDIDATE && ExperimentalDirectPolicy.supportedSdk(Build.VERSION.SDK_INT)
+                        if (candidate && !RelayState.current.running) {
+                            ModalSheetBuilder(this).setTitle(R.string.kian_direct_title)
+                                .setMessage(R.string.kian_direct_warning)
+                                .setNegativeButton(R.string.ez_cancel, null)
+                                .setPositiveButton(R.string.kian_direct_arm) { _, _ ->
+                                    if (!RelayState.current.running) {
+                                        CallAudio.Setup.armExperimentalDirect()
+                                        renderAudio()
+                                    }
+                                }.show()
+                        } else {
+                            ModalSheetBuilder(this).setTitle(R.string.kian_legacy_probe)
+                                .setMessage(if (candidate) R.string.kian_direct_stop_first else message)
+                                .setPositiveButton(R.string.s_ok, null).show()
+                        }
                     }
                 }.start()
             }.show()

@@ -13,4 +13,11 @@
     <string name="kian_legacy_denied">The helper lacks the required audio permissions.</string>
     <string name="kian_legacy_busy">Stop the active audio relay before running this test.</string>
     <string name="kian_legacy_unavailable">Modem route was not confirmed. Continue using handset audio; no automatic retry.</string>
+    <string name="kian_direct_title">Experimental live modem audio</string>
+    <string name="kian_direct_warning">The 48 kHz modem route opened, but real speech has not been verified. Enable experimental audio for this relay session only, with a consenting test participant. End the current test call, then start the relay and place a new test call from the iPhone. The Android handset may remain audible. Stop the relay to disable. Never use for emergency calls.</string>
+    <string name="kian_direct_arm">Enable experimental session</string>
+    <string name="kian_direct_armed">Experimental direct audio enabled</string>
+    <string name="kian_direct_armed_detail">Candidate route only. Use a consenting test call; stop the relay to disable.</string>
+    <string name="kian_direct_disarm">Disable experiment and stop relay</string>
+    <string name="kian_direct_stop_first">48 kHz modem route detected. Stop the relay and repeat the local probe to enable the experimental session.</string>
 </resources>

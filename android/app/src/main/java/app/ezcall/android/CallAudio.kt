@@ -106,6 +106,11 @@ internal class CallAudio(private val context: Context, private val events: Event
             events.onAudioStopped(attempt, "Call audio isn't running on Android. Set it up in ezcall on Android.", false)
             return@post
         }
+        val direct = Setup.experimentalDirectEnabled()
+        if (direct && (!normal || trial != null || calibration || current.status != Status.TWO_WAY)) {
+            events.onAudioStopped(attempt, "Experimental direct audio is not ready.", false)
+            return@post
+        }
         val fastCapture = lanPcm && trial == null
         stream = Stream(callId, attempt, DownlinkPackets(payloadLimit, supportsPairs, media), fastCapture)
         try {
@@ -116,6 +121,7 @@ internal class CallAudio(private val context: Context, private val events: Event
                 else -> byteArrayOf(mode.toByte())
             }
             val command = when {
+                direct -> AudioBridge.START_DIRECT_EXPERIMENT
                 calibration -> AudioBridge.START_CALIBRATION
                 trial != null -> AudioBridge.START_TRIAL
                 else -> AudioBridge.START
@@ -367,7 +373,20 @@ internal class CallAudio(private val context: Context, private val events: Event
         private const val STARTUP_MS = 7_000L
         private val usb = UsbAudioAuthorization(SystemClock::elapsedRealtime)
 
-        fun enabled(context: Context) = prefs(context).getBoolean("enabled", false)
+        // Deliberately process-local; a fresh installation/process/relay stop never silently opts in.
+        @Volatile private var legacyTrialArmed = false
+
+        fun experimentalDirectEnabled() = ExperimentalDirectPolicy.supportedSdk(Build.VERSION.SDK_INT) && legacyTrialArmed
+
+        fun armExperimentalDirect() {
+            check(ExperimentalDirectPolicy.supportedSdk(Build.VERSION.SDK_INT))
+            legacyTrialArmed = true
+        }
+
+        fun disarmExperimentalDirect() { legacyTrialArmed = false }
+
+        fun enabled(context: Context) = if (ExperimentalDirectPolicy.supportedSdk(Build.VERSION.SDK_INT))
+            experimentalDirectEnabled() else prefs(context).getBoolean("enabled", false)
 
         /** Keeps the SIM call in Telecom's normal mode, for phones whose audio hardware drops the receiver's voice
          * in call redirect mode. Applies from the next call. */
@@ -410,6 +429,7 @@ internal class CallAudio(private val context: Context, private val events: Event
         fun offersRoot() = su() != null
 
         fun disable(context: Context) {
+            disarmExperimentalDirect()
             prefs(context).edit().putBoolean("enabled", false).apply()
         }
 
@@ -586,7 +606,8 @@ internal class CallAudio(private val context: Context, private val events: Event
                 }
                 socket.soTimeout = 0
                 val flags = hello[1].toInt()
-                val status = audioCapabilityStatus(flags)
+                val status = if (ExperimentalDirectPolicy.offer(Build.VERSION.SDK_INT, experimentalDirectEnabled(),
+                    flags and AudioBridge.CAN_EXPERIMENTAL_DIRECT != 0)) Status.TWO_WAY else audioCapabilityStatus(flags)
                 Link(socket, input, output, status, flags and AudioBridge.CAN_CONTROL_NETWORK != 0,
                     flags and AudioBridge.CAN_CONTROL_RADIO != 0)
             } catch (_: Exception) {
