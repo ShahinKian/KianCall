@@ -107,6 +107,10 @@ internal class CallAudio(private val context: Context, private val events: Event
             return@post
         }
         val direct = Setup.experimentalDirectEnabled()
+        if (ExperimentalDirectPolicy.supportedSdk(Build.VERSION.SDK_INT) && !direct) {
+            events.onAudioStopped(attempt, "Experimental direct audio is not enabled.", false)
+            return@post
+        }
         if (direct && (!normal || trial != null || calibration || current.status != Status.TWO_WAY)) {
             events.onAudioStopped(attempt, "Experimental direct audio is not ready.", false)
             return@post

@@ -48,9 +48,11 @@ class CallAudioServer private constructor(private val token: ByteArray) {
     private val handset = HandsetAudio()
     private var media: Media? = null
     @Volatile private var lastCheck = "none"
+    private val directGrant = DirectSessionGrant(SystemClock::elapsedRealtime)
 
     private fun serve(socket: Socket) {
         var owner: Media? = null
+        var directAuthorized = false
         try {
             socket.tcpNoDelay = true
             socket.soTimeout = 3_000
@@ -80,7 +82,15 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                         require(trial != null || request.size == 1 || fastCapture)
                         val mode = trial?.second ?: request.firstOrNull()?.toInt()
                         require(mode == AudioBridge.MODE_IN_CALL || mode == AudioBridge.MODE_REDIRECT)
-                        if (direct) require(ExperimentalDirectPolicy.supportedSdk(Build.VERSION.SDK_INT) && mode == AudioBridge.MODE_IN_CALL)
+                        if (direct) {
+                            require(ExperimentalDirectPolicy.supportedSdk(Build.VERSION.SDK_INT) && mode == AudioBridge.MODE_IN_CALL)
+                            directAuthorized = directAuthorized || synchronized(this) { directGrant.claim() }
+                            if (!directAuthorized) {
+                                AudioBridge.write(output, AudioBridge.ROUTE_FAILED, AudioBridge.tagged(attempt,
+                                    "Run the local experimental modem test again.".toByteArray()))
+                                continue
+                            }
+                        }
                         owner = start(output, attempt, mode == AudioBridge.MODE_REDIRECT, trial?.first, fastCapture,
                             message == AudioBridge.START_CALIBRATION, direct)
                     }
@@ -109,7 +119,13 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                     AudioBridge.DIAGNOSE -> AudioBridge.write(output, AudioBridge.DIAGNOSTICS, diagnostics())
                     AudioBridge.LEGACY_ROUTE_PROBE -> {
                         require(payload.isEmpty())
-                        val result = synchronized(this) { probeLegacyRoute() }
+                        val result = synchronized(this) {
+                            val result = probeLegacyRoute()
+                            if (ExperimentalDirectPolicy.supportedSdk(Build.VERSION.SDK_INT)) {
+                                directGrant.record(result == LegacyProbeResult.ROUTE_CANDIDATE)
+                            }
+                            result
+                        }
                         AudioBridge.write(output, AudioBridge.LEGACY_ROUTE_PROBE, byteArrayOf(result.wire.toByte()))
                     }
                     AudioBridge.CALL_PROGRESS -> {
@@ -251,6 +267,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         @Volatile private var readiness = 0
         private val receiverReady get() = readiness > 0
         private var watch: ScheduledFuture<*>? = null
+        private var directReadyTimeout: ScheduledFuture<*>? = null
         @Volatile private var readyAt = 0L
         @Volatile private var uplinkGeneration = 0
         @Volatile private var failed = false
@@ -264,6 +281,10 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                 check(!allowRedirect && !calibration && trialId == null)
                 stage = Stage.CALL_MODE
                 val manager = checkNotNull(audio)
+                for (i in 0..10) {
+                    if (manager.mode == AudioManager.MODE_IN_CALL) break
+                    if (i < 10) Thread.sleep(150)
+                }
                 check(manager.mode == AudioManager.MODE_IN_CALL)
                 stage = Stage.DOWNLINK_OPEN
                 LegacyTelephonyAudio.openCompatible(manager, Build.VERSION.SDK_INT).use { backend ->
@@ -308,8 +329,20 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         }
 
         fun begin() {
+            if (direct) awaitDirectReceiver()
             record?.let { input -> workers += thread(name = "xcall-downlink") { capture(input) } }
             workers += thread(name = "xcall-uplink") { inject() }
+        }
+
+        private fun awaitDirectReceiver() {
+            directReadyTimeout?.cancel(false)
+            directReadyTimeout = routeChecks.schedule({
+                synchronized(this@CallAudioServer) {
+                    if (media === this && running && !failed && !receiverReady) {
+                        mediaFailed(Stage.ROUTE_LOST, "Experimental receiver readiness timed out.", IOException("No receiver readiness"))
+                    }
+                }
+            }, 30, TimeUnit.SECONDS)
         }
 
         fun play(expected: Int, pcm: ByteArray, wifi: Boolean) {
@@ -335,7 +368,12 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         fun setReceiverReady(next: Int) {
             if (next == readiness || !running || failed) return
             if (receiverReady || next == 0) pauseRelay()
-            if (next == 0) return
+            if (next == 0) {
+                if (direct) awaitDirectReceiver()
+                return
+            }
+            directReadyTimeout?.cancel(false)
+            directReadyTimeout = null
             val acknowledgedAt = SystemClock.elapsedRealtime()
             runCatching {
                 stage = Stage.ACTIVATE
@@ -441,6 +479,8 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         private fun pauseRelay() {
             if (receiverReady) microphoneMuted = runCatching { audio?.isMicrophoneMute }.getOrNull()
             readiness = 0
+            directReadyTimeout?.cancel(false)
+            directReadyTimeout = null
             watch?.cancel(false)
             watch = null
             uplinkGeneration++
@@ -513,6 +553,11 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
             try {
                 while (running && !failed) {
+                    val readinessBeforeRead = readiness
+                    if (direct && probeMode() != AudioBridge.MODE_IN_CALL) {
+                        mediaFailed(Stage.ROUTE_LOST, "Android left the cellular call mode.", IOException("Direct call ended"))
+                        break
+                    }
                     var filled = 0
                     while (running && !failed && filled < frame.size) {
                         val count = input.read(frame, filled, frame.size - filled)
@@ -526,7 +571,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                     val capturedAt = captureClock.read(input, filled)
                     lastDownlinkAt = SystemClock.elapsedRealtime()
                     val activeReadiness = readiness
-                    if (!running || activeReadiness == 0) {
+                    if (!running || activeReadiness == 0 || (direct && !ExperimentalDirectPolicy.freshFrame(readinessBeforeRead, activeReadiness))) {
                         converter?.reset()
                         convertedReadiness = 0
                         captureSilence.reset()
@@ -559,6 +604,8 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                         continue
                     }
                     if (readiness == activeReadiness) {
+                        if (direct) check(probeMode() == AudioBridge.MODE_IN_CALL &&
+                            LegacyTelephonyRoute.safe(input.routedDevice?.type, track?.routedDevice?.type, AudioDeviceInfo.TYPE_TELEPHONY)) { "Direct modem capture route lost" }
                         if (convertedReadiness != activeReadiness) {
                             converter?.reset()
                             convertedReadiness = activeReadiness
@@ -569,8 +616,6 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                             echoLogged = true
                             log("Normal call: suppressed injected audio in the downlink")
                         }
-                        if (direct) check(probeMode() == AudioBridge.MODE_IN_CALL &&
-                            LegacyTelephonyRoute.safe(input.routedDevice?.type, track?.routedDevice?.type, AudioDeviceInfo.TYPE_TELEPHONY)) { "Direct modem capture route lost" }
                         stats.add(transportFrame)
                         if (readiness == activeReadiness) send(AudioBridge.PCM, AudioBridge.tagged(activeReadiness, transportFrame))
                         downlinkMs.addAndGet(frameMs.toInt())

@@ -431,6 +431,10 @@ internal class RelayService : Service() {
                 audioPublished = false
                 closeLanAudio()
                 transport?.setAudioActive(false)
+                if (CallAudio.Setup.experimentalDirectEnabled() && failed) {
+                    fallBackToSenderAudio(callId, reason ?: HANDSET_AUDIO_MESSAGE)
+                    return@post
+                }
                 if (calibration.running && calibration.callId == callId) {
                     if (calibrationCallActive(callId) && reason != AudioBridge.HANDSET_ISOLATION_FAILED &&
                         recoveringCall == null) {
@@ -836,7 +840,7 @@ internal class RelayService : Service() {
 
     private fun callAudioControl(connected: Boolean) = call?.takeIf {
         connected && handsetAudioCall != it.id && Feature.CONTROL.active(this) &&
-            supportsPstnCallAudio() && CallAudio.Setup.enabled(this) &&
+            (supportsPstnCallAudio() || CallAudio.Setup.experimentalDirectEnabled()) && CallAudio.Setup.enabled(this) &&
             it.canShowHandsetAudio(relayedCall?.takeIf { id -> owner.claim?.call == id }, legacyRinging = !usingNativeCalls)
     }
 
@@ -2030,6 +2034,17 @@ internal class RelayService : Service() {
         if ((!supportsPstnCallAudio() && !CallAudio.Setup.experimentalDirectEnabled()) || !CallAudio.Setup.enabled(this) || handsetAudioCall == id) {
             transport?.sendToAudio(PhoneData.packet("audio_stop", id).put("message", HANDSET_AUDIO_MESSAGE))
             return
+        }
+        if (CallAudio.Setup.experimentalDirectEnabled()) {
+            val current = call?.takeIf { it.id == id }
+            val number = current?.address.orEmpty()
+            val emergency = if (number.isBlank()) null else runCatching {
+                getSystemService(TelephonyManager::class.java).isEmergencyNumber(number)
+            }.getOrNull()
+            if (!ExperimentalDirectPolicy.allowsCall(current?.state == "active", number.isNotBlank(), emergency, simulatedCall != null)) {
+                fallBackToSenderAudio(id, "Experimental audio requires a known non-emergency cellular call.")
+                return
+            }
         }
         if (RelayState.realAudioTest.trial?.let { it.callId == id && it.id == failedAudioTrial } == true) return
         val channel = transport ?: return
